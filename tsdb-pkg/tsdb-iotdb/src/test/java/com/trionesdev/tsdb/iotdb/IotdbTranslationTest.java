@@ -55,6 +55,15 @@ class IotdbTranslationTest {
     }
 
     @Test
+    void translatesFillWithoutGroups() {
+        TsQuery.Builder query = query().select(Selection.avg("v")).window(Duration.ofMillis(100));
+        assertTrue(IotdbSql.query(query.fill(Fill.PREVIOUS).build(), TimePrecision.MILLISECONDS)
+                .endsWith(" GROUP BY 1 FILL METHOD PREVIOUS ORDER BY 1 ASC"));
+        assertTrue(IotdbSql.query(query.fill(Fill.LINEAR).build(), TimePrecision.MILLISECONDS)
+                .endsWith(" GROUP BY 1 FILL METHOD LINEAR TIME_COLUMN 1 ORDER BY 1 ASC"));
+    }
+
+    @Test
     void rejectsWindowFinerThanPrecision() {
         TsQuery query = query().select(Selection.avg("v")).window(Duration.ofNanos(1500)).build();
         assertThrows(IllegalArgumentException.class, () -> IotdbSql.query(query, TimePrecision.MICROSECONDS));

@@ -6,8 +6,8 @@
 |---|---|---|
 | `tsdb-pkg/tsdb-core` | 统一接口、驱动 SPI、校验、分批、重试；无第三方运行时依赖 | 可用 |
 | [`tsdb-pkg/tsdb-iotdb`](tsdb-pkg/tsdb-iotdb/README.md) | Apache IoTDB 2.x（表模型）驱动，可通过视图只读查询树模型数据 | 已在真实数据库上验证 |
-| [`tsdb-pkg/tsdb-tdengine`](tsdb-pkg/tsdb-tdengine/README.md) | TDengine 3.x 驱动 | 已在真实数据库上通过契约测试 |
-| `tsdb-pkg/tsdb-influxdb` | InfluxDB 驱动 | 未实现 |
+| [`tsdb-pkg/tsdb-tdengine`](tsdb-pkg/tsdb-tdengine/README.md) | TDengine 3.x 驱动 | 已在真实数据库上验证 |
+| [`tsdb-pkg/tsdb-influxdb3`](tsdb-pkg/tsdb-influxdb3/README.md) | InfluxDB 3 Core / Enterprise 驱动 | 已在真实数据库上验证 |
 | [`tsdb-pkg/tsdb-spring-boot-starter`](tsdb-pkg/tsdb-spring-boot-starter/README.md) | Spring Boot 3.5 自动配置，各数据库共用 | 可用 |
 | `tsdb-dependencies` | 统一管理各模块版本的 BOM | 可用 |
 
@@ -106,6 +106,7 @@ TsdbConfig config = TsdbConfig.builder()
 |---|---|---|
 | IoTDB | `iotdb` | `com.trionesdev.tsdb.iotdb.DriverProvider` |
 | TDengine | `tdengine` | `com.trionesdev.tsdb.tdengine.DriverProvider` |
+| InfluxDB 3 | `influxdb3` | `com.trionesdev.tsdb.influxdb3.DriverProvider` |
 
 通常用名称即可。名称依赖 `META-INF/services` 中的登记，打成单个 fat jar 时多个驱动的同名文件可能互相覆盖，导致找不到驱动；这时可改用完整类名，或在 maven-shade-plugin 中配置 `ServicesResourceTransformer`。
 
@@ -122,6 +123,8 @@ TsdbConfig config = TsdbConfig.builder()
 
 **写入**不是原子操作。个别点不合法或被数据库拒绝时不抛异常，**必须检查 `WriteResult`**；整批失败（如连接中断）且重试无效时抛出 `TsdbWriteException`。
 
+**重复写入**同一时间线、同一时间戳时，只覆盖这次写入的字段。InfluxDB 3 例外：重复写入同一字段时，不保证保留哪个值。
+
 **时间戳**精度高于数据库精度时，该点默认会被拒绝。`Instant.now()` 通常高于毫秒，需要先截断，或把 `ClientOptions` 设为 `PrecisionLoss.TRUNCATE`。
 
 **查询**
@@ -129,6 +132,7 @@ TsdbConfig config = TsdbConfig.builder()
 - 窗口按 UTC epoch 对齐，`time` 是窗口起始时间。
 - `limit` 和 `offset` 作用于整个结果，而不是每个分组。
 - 聚合结果的数值类型因数据库而异，用 `getDouble`、`getLong` 读取，不要强转。
+- InfluxDB 3 没有 `INT32` 和 `FLOAT`，这两种字段读取时为 `Long` 和 `Double`。
 
 **删除**的标签条件只支持等于和 IN。
 
@@ -247,12 +251,12 @@ ClientOptions options = ClientOptions.DEFAULT
 
 用 `client.capabilities()` 判断当前数据库的能力：
 
-| 能力 | 含义 | IoTDB | TDengine |
-|---|---|:---:|:---:|
-| `FILL_NULL` / `FILL_PREVIOUS` / `FILL_LINEAR` | 窗口填充 | ✓ | ✓ |
-| `DELETE` / `DELETE_BY_TAG` | 按时间、标签删除 | ✓ | ✓ |
-| `TABLE_DDL` | 显式建表、删表 | ✓ | ✓ |
-| `SCHEMA_REQUIRED` | 写入前必须先建表 | | ✓ |
+| 能力 | 含义 | IoTDB | TDengine | InfluxDB 3 |
+|---|---|:---:|:---:|:---:|
+| `FILL_NULL` / `FILL_PREVIOUS` / `FILL_LINEAR` | 窗口填充 | ✓ | ✓ | ✓ |
+| `DELETE` / `DELETE_BY_TAG` | 按时间、标签删除 | ✓ | ✓ | |
+| `TABLE_DDL` | 显式建表、删表 | ✓ | ✓ | ✓ |
+| `SCHEMA_REQUIRED` | 写入前必须先建表 | | ✓ | |
 
 为便于切换数据库，建议总是先建表。统一接口覆盖不到的功能，可用 `client.nativeQuery(...)` 执行原生语句（不要拼接不可信的输入），或用 `client.unwrap(...)` 取得底层对象。
 

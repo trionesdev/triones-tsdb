@@ -59,7 +59,11 @@ final class IotdbSql {
             sql.append(" GROUP BY ").append(ordinals(1, groupColumns));
         }
         if (query.fill() == Fill.PREVIOUS || query.fill() == Fill.LINEAR) {
-            sql.append(" FILL METHOD ").append(query.fill()).append(" TIME_COLUMN 1");
+            sql.append(" FILL METHOD ").append(query.fill());
+            // PREVIOUS 不分组时，IoTDB 不允许指定时间列
+            if (query.fill() == Fill.LINEAR || !tags.isEmpty()) {
+                sql.append(" TIME_COLUMN 1");
+            }
             if (!tags.isEmpty()) {
                 sql.append(" FILL_GROUP ").append(ordinals(2, groupColumns));
             }

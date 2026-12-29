@@ -36,6 +36,11 @@
             </dependency>
             <dependency>
                 <groupId>com.trionesdev.tsdb</groupId>
+                <artifactId>tsdb-influxdb3</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.trionesdev.tsdb</groupId>
                 <artifactId>tsdb-spring-boot-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>

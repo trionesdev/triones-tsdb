@@ -24,7 +24,7 @@ starter 不包含任何驱动，需同时引入所用数据库的驱动：
         <groupId>com.trionesdev.tsdb</groupId>
         <artifactId>tsdb-spring-boot-starter</artifactId>
     </dependency>
-    <!-- 使用 TDengine 时换成 tsdb-tdengine -->
+    <!-- 使用 TDengine 时换成 tsdb-tdengine，使用 InfluxDB 3 时换成 tsdb-influxdb3 -->
     <dependency>
         <groupId>com.trionesdev.tsdb</groupId>
         <artifactId>tsdb-iotdb</artifactId>

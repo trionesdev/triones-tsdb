@@ -40,6 +40,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * 所有驱动都要通过的接口约定，在真实数据库上运行。子类提供连接配置，并用环境变量控制是否启用。
@@ -56,6 +57,34 @@ public abstract class TsdbContract {
     /** 连接配置，默认数据库由本类设置。 */
     protected abstract TsdbConfig.Builder config();
 
+    protected void dropDatabase(TsdbClient client, String database) {
+        client.nativeQuery("DROP DATABASE IF EXISTS " + database);
+    }
+
+    /** 写入该值后应读到的值。数据库没有对应类型时，由子类转换为更宽的类型。 */
+    protected Object stored(Object value) {
+        return value;
+    }
+
+    /** 按该结构建表后应读到的结构。 */
+    protected TableSchema stored(TableSchema schema) {
+        return schema;
+    }
+
+    /** 标签值是否可以含有换行符。 */
+    protected boolean supportsLineBreaksInTags() {
+        return true;
+    }
+
+    /** 重复写入同一字段时，是否保证保留后写入的值。 */
+    protected boolean keepsLastWrite() {
+        return true;
+    }
+
+    private List<Object> storedAll(Object... values) {
+        return Arrays.stream(values).map(this::stored).toList();
+    }
+
     @BeforeAll
     void connect() {
         client = TsdbClients.create(config().database(database).build());
@@ -66,7 +95,7 @@ public abstract class TsdbContract {
     void cleanUp() {
         if (client != null) {
             try {
-                client.nativeQuery("DROP DATABASE IF EXISTS " + database);
+                dropDatabase(client, database);
             } finally {
                 client.close();
             }
@@ -116,13 +145,14 @@ public abstract class TsdbContract {
         fields.put("s", DataType.STRING);
         table("types", List.of("device"), fields);
         String text = "it's \"中文\" \\ ; -- \n end";
-        write(Point.builder("types").tag("device", text).timestamp(T0.plusMillis(123))
+        String tag = supportsLineBreaksInTags() ? text : text.replace("\n", "");
+        write(Point.builder("types").tag("device", tag).timestamp(T0.plusMillis(123))
                 .field("b", true).field("i", 42).field("l", Long.MAX_VALUE).field("f", 1.5f)
                 .field("d", Math.PI).field("s", text).build());
         QueryResult result = client.query(query("types").selectTag("device")
-                .select("b", "i", "l", "f", "d", "s").where(TagFilter.eq("device", text)).build());
+                .select("b", "i", "l", "f", "d", "s").where(TagFilter.eq("device", tag)).build());
         assertEquals(List.of("time", "device", "b", "i", "l", "f", "d", "s"), result.columns());
-        assertEquals(List.of(List.of(T0.plusMillis(123), text, true, 42, Long.MAX_VALUE, 1.5f, Math.PI, text)),
+        assertEquals(List.of(storedAll(T0.plusMillis(123), tag, true, 42, Long.MAX_VALUE, 1.5f, Math.PI, text)),
                 values(result));
     }
 
@@ -131,7 +161,7 @@ public abstract class TsdbContract {
         table("Select", List.of("Group"), Map.of("Order", DataType.INT32));
         write(Point.builder("Select").tag("Group", "g").field("Order", 1).timestamp(T0).build());
         QueryResult result = client.query(query("Select").selectTag("Group").select("Order").build());
-        assertEquals(1, result.rows().get(0).get("Order"));
+        assertEquals(stored(1), result.rows().get(0).get("Order"));
         assertEquals("g", result.rows().get(0).get("Group"));
     }
 
@@ -141,10 +171,10 @@ public abstract class TsdbContract {
         write(point("paging", "a", 0, 0), point("paging", "b", 1, 1), point("paging", "a", 2, 2),
                 point("paging", "b", 3, 3));
         QueryResult range = client.query(TsQuery.from("paging").range(at(1), at(3)).select("v").build());
-        assertEquals(List.of(List.of(at(1), 1), List.of(at(2), 2)), values(range));
+        assertEquals(List.of(storedAll(at(1), 1), storedAll(at(2), 2)), values(range));
         QueryResult page = client.query(query("paging").select("v").orderByTime(Order.DESC)
                 .limit(2).offset(1).build());
-        assertEquals(List.of(List.of(at(2), 2), List.of(at(1), 1)), values(page));
+        assertEquals(List.of(storedAll(at(2), 2), storedAll(at(1), 1)), values(page));
     }
 
     @Test
@@ -152,9 +182,9 @@ public abstract class TsdbContract {
         table("filters", List.of("device", "other"), Map.of("v", DataType.INT32));
         write(point("filters", "a", 0, 0), point("filters", "b", 1, 1), point("filters", "c", 2, 2),
                 Point.builder("filters").tag("other", "x").field("v", 3).timestamp(at(3)).build());
-        assertEquals(List.of(List.of(at(1), 1), List.of(at(2), 2)),
+        assertEquals(List.of(storedAll(at(1), 1), storedAll(at(2), 2)),
                 values(client.query(query("filters").select("v").where(TagFilter.ne("device", "a")).build())));
-        assertEquals(List.of(List.of(at(0), 0), List.of(at(2), 2)), values(client.query(query("filters")
+        assertEquals(List.of(storedAll(at(0), 0), storedAll(at(2), 2)), values(client.query(query("filters")
                 .select("v").where(TagFilter.in("device", List.of("a", "c"))).build())));
     }
 
@@ -179,13 +209,13 @@ public abstract class TsdbContract {
 
         table("field_float", DataType.FLOAT);
         write(point("field_float", "a", 0, 0.1f), point("field_float", "a", 1, 0.2f));
-        assertEquals(List.of(0.1f), matching("field_float", FieldFilter.eq("v", 0.1f)));
-        assertEquals(List.of(0.2f), matching("field_float", FieldFilter.gt("v", 0.1f)));
+        assertEquals(storedAll(0.1f), matching("field_float", FieldFilter.eq("v", 0.1f)));
+        assertEquals(storedAll(0.2f), matching("field_float", FieldFilter.gt("v", 0.1f)));
 
         table("field_int", DataType.INT32);
         write(point("field_int", "a", 0, -5), point("field_int", "a", 1, 6), point("field_int", "a", 2, 7));
-        assertEquals(List.of(-5, 7), matching("field_int", FieldFilter.in("v", List.of(-5, 7))));
-        assertEquals(List.of(6, 7), matching("field_int", FieldFilter.ne("v", -5)));
+        assertEquals(storedAll(-5, 7), matching("field_int", FieldFilter.in("v", List.of(-5, 7))));
+        assertEquals(storedAll(6, 7), matching("field_int", FieldFilter.ne("v", -5)));
 
         // 相差 1，转换为 DOUBLE 后相等
         long large = (1L << 53) + 1;
@@ -318,7 +348,7 @@ public abstract class TsdbContract {
         table("Cases", List.of("Device"), Map.of("Value", DataType.INT32));
         write(Point.builder("cases").tag("device", "a").field("value", 1).timestamp(T0).build());
         QueryResult result = client.query(query("CASES").select("VALUE").where(TagFilter.eq("DEVICE", "a")).build());
-        assertEquals(1, result.rows().get(0).get("VALUE"));
+        assertEquals(stored(1), result.rows().get(0).get("VALUE"));
     }
 
     @Test
@@ -342,6 +372,23 @@ public abstract class TsdbContract {
     }
 
     @Test
+    void fillsGapsOfFirstAndLast() {
+        table("fills_last", DataType.DOUBLE);
+        write(point("fills_last", "a", 0, 1.0), point("fills_last", "a", 30, 2.0), point("fills_last", "a", 120, 5.0));
+        for (Fill fill : List.of(Fill.NULL, Fill.PREVIOUS, Fill.LINEAR)) {
+            QueryResult result = client.query(TsQuery.from("fills_last").range(at(0), at(180))
+                    .select(Selection.first("v"), Selection.last("v"))
+                    .window(Duration.ofMinutes(1)).fill(fill).build());
+            List<Object> gap = switch (fill) {
+                case PREVIOUS -> List.of(at(60), 1.0, 2.0);
+                case LINEAR -> List.of(at(60), 3.0, 3.5);
+                default -> Arrays.asList(at(60), null, null);
+            };
+            assertEquals(List.of(List.of(at(0), 1.0, 2.0), gap, List.of(at(120), 5.0, 5.0)), values(result), fill.name());
+        }
+    }
+
+    @Test
     void reportsOnlyTheConflictingPoints() {
         table("conflict", DataType.DOUBLE);
         write(point("conflict", "a", 0, 1.0));
@@ -357,15 +404,18 @@ public abstract class TsdbContract {
         table("sparse", List.of("device"), Map.of("x", DataType.INT32, "y", DataType.INT32));
         write(Point.builder("sparse").tag("device", "a").field("x", 1).timestamp(T0).build(),
                 Point.builder("sparse").tag("device", "a").field("y", 2).timestamp(T0).build());
-        assertEquals(List.of(List.of(T0, 1, 2)), values(client.query(query("sparse").select("x", "y").build())));
+        assertEquals(List.of(storedAll(T0, 1, 2)), values(client.query(query("sparse").select("x", "y").build())));
 
         // 分多次写入：只覆盖写入的字段，保留其余字段
         write(Point.builder("sparse").tag("device", "a").field("x", 3).timestamp(T0).build());
-        assertEquals(List.of(List.of(T0, 3, 2)), values(client.query(query("sparse").select("x", "y").build())));
+        List<List<Object>> rewritten = values(client.query(query("sparse").select("x", "y").build()));
+        assertTrue(rewritten.equals(List.of(storedAll(T0, 3, 2)))
+                || !keepsLastWrite() && rewritten.equals(List.of(storedAll(T0, 1, 2))), rewritten.toString());
     }
 
     @Test
     void deletesByRangeAndTag() {
+        assumeTrue(client.capabilities().contains(Capability.DELETE_BY_TAG));
         table("deletes", DataType.INT32);
         write(point("deletes", "a", 0, 0), point("deletes", "a", 1, 1), point("deletes", "b", 1, 2),
                 point("deletes", "c", 1, 3), point("deletes", "d", 1, 4));
@@ -387,7 +437,7 @@ public abstract class TsdbContract {
         TableSchema schema = new TableSchema("managed", List.of("region", "device"), fields);
         client.schema().createTable(database, schema);
         client.schema().createTable(database, schema);
-        assertEquals(schema, client.schema().describeTable(database, "managed").orElseThrow());
+        assertEquals(stored(schema), client.schema().describeTable(database, "managed").orElseThrow());
         assertTrue(client.schema().listTables(database).contains("managed"));
         client.schema().dropTable(database, "managed");
         client.schema().dropTable(database, "managed");
