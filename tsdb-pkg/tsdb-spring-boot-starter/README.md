@@ -55,7 +55,7 @@ public class SensorService {
 }
 ```
 
-需要实体映射时改为注入 `TsdbTemplate`，用法见[根目录 README](../../README.md#实体映射)。
+需要实体映射时改为注入 `TsdbTemplate`，用法见[根目录 README](../../README.md#使用-tsdbtemplate)。
 
 应用停止时会自动关闭客户端。
 

@@ -4,6 +4,8 @@
 
 ## 使用
 
+### 引入依赖
+
 ```xml
 <dependency>
     <groupId>com.trionesdev.tsdb</groupId>
@@ -11,6 +13,8 @@
     <version>1.0-SNAPSHOT</version>
 </dependency>
 ```
+
+### 连接
 
 ```java
 TsdbClient client = TsdbClients.create(TsdbConfig.builder()
@@ -21,10 +25,94 @@ TsdbClient client = TsdbClients.create(TsdbConfig.builder()
         .database("factory")
         .maxPoolSize(16)
         .build());
-client.schema().createDatabase("factory");
+client.schema().createDatabase("factory");              // 数据库须先创建
 ```
 
-读写方法见[根目录 README](../../README.md)。
+客户端应全局复用一个，应用停止时调用 `client.close()`。
+
+### 建表、写入和查询
+
+```java
+@TsTable("sensor")
+public record SensorData(@TsColumn(tag = true) String device, Double temperature, Instant time) {
+}
+
+public record HourlyAverage(Instant time, String device, Double avgTemp) {
+}
+```
+
+```java
+TsdbTemplate template = new TsdbTemplate(client);
+template.createTable("factory", SensorData.class);      // 可省略，写入时会自动建表
+
+Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+WriteResult saved = template.saveAll(List.of(
+        new SensorData("d1", 21.5, now),
+        new SensorData("d2", 23.0, now)));
+if (!saved.isSuccess()) {
+    saved.failures().forEach(f -> System.err.println(f.point() + ": " + f.message()));
+}
+
+TimeRange lastDay = new TimeRange(now.minus(Duration.ofDays(1)), now.plusSeconds(1));
+List<SensorData> data = template.find(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
+
+List<HourlyAverage> averages = template.list(new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .avg(SensorData::temperature, HourlyAverage::avgTemp)
+        .groupBy(SensorData::device)
+        .window(Duration.ofHours(1)), HourlyAverage.class);
+```
+
+时间戳须截断到服务端的精度，默认是毫秒。
+
+动态条件、返回 `Map`、按字段过滤、批量写入等用法与数据库无关，见[根目录 README](../../README.md#使用-tsdbtemplate)。
+
+### 删除数据
+
+```java
+client.delete(new DeleteRequest("sensor", lastDay, TagFilter.eq("device", "d1")));
+client.schema().dropTable("factory", "sensor");         // 删除整个表
+```
+
+### 原生 SQL
+
+使用表模型的 SQL，结果可以映射到类：
+
+```java
+List<HourlyAverage> hourly = template.nativeQuery("""
+        SELECT date_bin(1h, time) AS time, device, avg(temperature) AS avgTemp
+        FROM sensor
+        GROUP BY 1, 2
+        ORDER BY 1
+        """, HourlyAverage.class);
+QueryResult databases = client.nativeQuery("SHOW DATABASES");
+```
+
+### 使用官方客户端
+
+```java
+ITableSessionPool pool = client.unwrap(ITableSessionPool.class);
+try (ITableSession session = pool.getSession();
+     SessionDataSet tables = session.executeQueryStatement("SHOW TABLES FROM factory")) {
+    System.out.println(tables.getColumnNames());
+}
+```
+
+会话池未绑定数据库，语句中需写明库名。会话用完须关闭，会话池由 `client` 管理，不要关闭。
+
+### 在 Spring Boot 中使用
+
+同时引入本驱动和 [starter](../tsdb-spring-boot-starter/README.md)，配置后直接注入 `TsdbTemplate` 或 `TsdbClient`：
+
+```yaml
+triones:
+  tsdb:
+    driver: iotdb
+    url: 127.0.0.1:6667
+    username: ${IOTDB_USERNAME}
+    password: ${IOTDB_PASSWORD}
+    database: factory
+```
 
 ## 配置
 

@@ -6,6 +6,8 @@
 
 ## 使用
 
+### 引入依赖
+
 ```xml
 <dependency>
     <groupId>com.trionesdev.tsdb</groupId>
@@ -14,17 +16,111 @@
 </dependency>
 ```
 
+### 连接
+
+用 `token` 认证，不能设置用户名和密码：
+
 ```java
 TsdbClient client = TsdbClients.create(TsdbConfig.builder()
         .driver("influxdb3")
-        .url("127.0.0.1:8181")
+        .url("127.0.0.1:8181")                          // 使用 TLS 时写成 https://host:port
         .token(System.getenv("INFLUXDB3_TOKEN"))
         .database("factory")
         .build());
-client.schema().createDatabase("factory");
+client.schema().createDatabase("factory");              // 需要管理员 token
 ```
 
-写入时会自动建表，也可以先用 `createTable` 建表，此时至少要有一个标签。读写方法见[根目录 README](../../README.md)。
+客户端应全局复用一个，应用停止时调用 `client.close()`。
+
+### 建表、写入和查询
+
+```java
+@TsTable("sensor")
+public record SensorData(@TsColumn(tag = true) String device, Double temperature, Instant time) {
+}
+
+public record HourlyAverage(Instant time, String device, Double avgTemp) {
+}
+```
+
+```java
+TsdbTemplate template = new TsdbTemplate(client);
+template.createTable("factory", SensorData.class);      // 可省略，写入时会自动建表
+
+Instant now = Instant.now();
+WriteResult saved = template.saveAll(List.of(
+        new SensorData("d1", 21.5, now),
+        new SensorData("d2", 23.0, now)));
+if (!saved.isSuccess()) {
+    saved.failures().forEach(f -> System.err.println(f.point() + ": " + f.message()));
+}
+
+TimeRange lastDay = new TimeRange(now.minus(Duration.ofDays(1)), now.plusSeconds(1));
+List<SensorData> data = template.find(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
+
+List<HourlyAverage> averages = template.list(new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .avg(SensorData::temperature, HourlyAverage::avgTemp)
+        .groupBy(SensorData::device)
+        .window(Duration.ofHours(1)), HourlyAverage.class);
+```
+
+时间精度固定为纳秒，时间戳不需要截断。显式建表时至少要有一个标签。
+
+动态条件、返回 `Map`、按字段过滤、批量写入等用法与数据库无关，见[根目录 README](../../README.md#使用-tsdbtemplate)。
+
+### 批量写入
+
+默认每次写入要等服务端落盘，约需 1 秒，逐条调用 `save` 会很慢。持续写入时应攒批：
+
+```java
+try (BatchWriter writer = BatchWriter.builder(client,
+                failures -> failures.forEach(f -> System.err.println(f.point() + ": " + f.message())))
+        .batchSize(1000)
+        .flushInterval(Duration.ofSeconds(1))
+        .build()) {
+    writer.add(template.toPoint(new SensorData("d1", 21.5, now)));
+}
+```
+
+能接受服务端崩溃时丢失少量数据的话，也可以用 `no.sync=true` 降低延迟，见[专有属性](#连接数和专有属性)。
+
+### 原生 SQL
+
+只能执行查询，建表、删表用 `client.schema()`：
+
+```java
+List<HourlyAverage> hourly = template.nativeQuery("""
+        SELECT date_bin(INTERVAL '1 hour', time) AS time, device, avg(temperature) AS "avgTemp"
+        FROM sensor
+        WHERE time >= now() - INTERVAL '1 day'
+        GROUP BY 1, 2
+        ORDER BY 1
+        """, HourlyAverage.class);
+```
+
+时间列须命名为 `time` 才能映射到 `Instant`。别名含大写字母时要加双引号，否则会转成小写；映射到类时忽略大小写，读取 `Row` 或 `Map` 时则有区别。
+
+### 删除数据
+
+不支持按时间或标签删除，只能删除整个表：
+
+```java
+client.schema().dropTable("factory", "sensor");
+```
+
+### 在 Spring Boot 中使用
+
+同时引入本驱动和 [starter](../tsdb-spring-boot-starter/README.md)，配置后直接注入 `TsdbTemplate` 或 `TsdbClient`：
+
+```yaml
+triones:
+  tsdb:
+    driver: influxdb3
+    url: 127.0.0.1:8181
+    token: ${INFLUXDB3_TOKEN}
+    database: factory
+```
 
 ## 配置
 
@@ -51,8 +147,6 @@ Enterprise 集群的多个节点用逗号分隔，如 `10.0.0.1:8181,10.0.0.2:81
 |---|---|---|
 | `query.nodes` | 与 `url` 相同 | 负责查询的节点，多个用逗号分隔 |
 | `no.sync` | `false` | 为 `true` 时写入不等待落盘即返回，延迟更低，但服务端崩溃时可能丢失数据 |
-
-默认每次写入要等服务端落盘，约需 1 秒，因此应攒批写入，例如使用 `BatchWriter`。
 
 ## 数据映射
 

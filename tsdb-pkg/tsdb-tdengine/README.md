@@ -4,6 +4,8 @@
 
 ## 使用
 
+### 引入依赖
+
 ```xml
 <dependency>
     <groupId>com.trionesdev.tsdb</groupId>
@@ -12,7 +14,7 @@
 </dependency>
 ```
 
-写入前必须先建表，且至少有一个标签：
+### 连接
 
 ```java
 TsdbClient client = TsdbClients.create(TsdbConfig.builder()
@@ -23,13 +25,126 @@ TsdbClient client = TsdbClients.create(TsdbConfig.builder()
         .database("factory")
         .property("string.length", "128")
         .build());
-client.schema().createDatabase("factory");
-client.schema().createTable("factory", new TableSchema("sensor",
-        List.of("device"),
-        Map.of("temperature", DataType.DOUBLE)));
+client.schema().createDatabase("factory");              // 使用服务端默认的精度，通常是毫秒
 ```
 
-读写方法见[根目录 README](../../README.md)。
+客户端应全局复用一个，应用停止时调用 `client.close()`。
+
+需要微秒或纳秒精度时，改用原生语句建库。精度在建库后不能更改：
+
+```java
+client.nativeQuery("CREATE DATABASE IF NOT EXISTS factory PRECISION 'us'");
+```
+
+### 建表、写入和查询
+
+**写入前必须先建表，且至少有一个标签**：
+
+```java
+@TsTable("sensor")
+public record SensorData(@TsColumn(tag = true) String device, Double temperature, Instant time) {
+}
+
+public record HourlyAverage(Instant time, String device, Double avgTemp) {
+}
+```
+
+```java
+TsdbTemplate template = new TsdbTemplate(client);
+template.createTable("factory", SensorData.class);
+
+Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+WriteResult saved = template.saveAll(List.of(
+        new SensorData("d1", 21.5, now),
+        new SensorData("d2", 23.0, now)));
+if (!saved.isSuccess()) {
+    saved.failures().forEach(f -> System.err.println(f.point() + ": " + f.message()));
+}
+
+TimeRange lastDay = new TimeRange(now.minus(Duration.ofDays(1)), now.plusSeconds(1));
+List<SensorData> data = template.find(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
+
+List<HourlyAverage> averages = template.list(new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .avg(SensorData::temperature, HourlyAverage::avgTemp)
+        .groupBy(SensorData::device)
+        .window(Duration.ofHours(1)), HourlyAverage.class);
+```
+
+时间戳须截断到数据库的精度，微秒库用 `ChronoUnit.MICROS`，纳秒库不需要截断。聚合窗口不能短于 10 毫秒。
+
+动态条件、返回 `Map`、按字段过滤、批量写入等用法与数据库无关，见[根目录 README](../../README.md#使用-tsdbtemplate)。
+
+### 删除数据
+
+```java
+client.delete(new DeleteRequest("sensor", lastDay, TagFilter.eq("device", "d1")));
+client.schema().dropTable("factory", "sensor");         // 删除整个表
+```
+
+### 原生 SQL
+
+表中的时间列名为 `ts`，映射到 `time` 属性时须起别名，并加反引号：
+
+```java
+List<SensorData> latest = template.nativeQuery("""
+        SELECT ts AS `time`, device, temperature
+        FROM sensor
+        ORDER BY ts DESC
+        LIMIT 10
+        """, SensorData.class);
+
+List<HourlyAverage> hourly = template.nativeQuery("""
+        SELECT _wstart AS `time`, device, AVG(temperature) AS avgTemp
+        FROM sensor
+        PARTITION BY device INTERVAL(1h)
+        """, HourlyAverage.class);
+```
+
+### 接入已有的超级表
+
+时间列不叫 `ts` 时，用 `time.column` 指定实际名称。实体中仍用 `time`，不需要改动：
+
+```java
+TsdbClient existing = TsdbClients.create(TsdbConfig.builder()
+        .driver("tdengine")
+        .url("127.0.0.1:6041?time.column=collected_at")
+        .username(System.getenv("TDENGINE_USERNAME"))
+        .password(System.getenv("TDENGINE_PASSWORD"))
+        .database("factory")
+        .build());
+```
+
+该设置对这个客户端访问的所有表生效。其他限制见[数据映射](#数据映射)。
+
+### 使用 JDBC
+
+```java
+DataSource dataSource = client.unwrap(DataSource.class);
+try (Connection connection = dataSource.getConnection();
+     Statement statement = connection.createStatement();
+     ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM factory.sensor")) {
+    while (rows.next()) {
+        System.out.println(rows.getLong(1));
+    }
+}
+```
+
+连接没有当前数据库，语句中需写明库名。连接用完须关闭，连接池由 `client` 管理，不要关闭。
+
+### 在 Spring Boot 中使用
+
+同时引入本驱动和 [starter](../tsdb-spring-boot-starter/README.md)，配置后直接注入 `TsdbTemplate` 或 `TsdbClient`：
+
+```yaml
+triones:
+  tsdb:
+    driver: tdengine
+    url: 127.0.0.1:6041
+    username: ${TDENGINE_USERNAME}
+    password: ${TDENGINE_PASSWORD}
+    database: factory
+```
 
 ## 配置
 
