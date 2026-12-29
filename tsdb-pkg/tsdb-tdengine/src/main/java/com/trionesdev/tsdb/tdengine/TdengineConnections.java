@@ -9,6 +9,8 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -55,10 +57,11 @@ final class TdengineConnections implements ConnectionSource {
     }
 
     private HikariDataSource createPool(String database) {
+        List<String> nodes = Arrays.stream(config.getUrl().split(",")).map(String::strip).toList();
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName("tsdb-tdengine");
         hikari.setDriverClassName("com.taosdata.jdbc.ws.WebSocketDriver");
-        hikari.setJdbcUrl("jdbc:TAOS-WS://" + config.getUrl() + "/" + database);
+        hikari.setJdbcUrl("jdbc:TAOS-WS://" + String.join(",", nodes) + "/" + database);
         if (config.getUsername() != null) {
             hikari.setUsername(config.getUsername());
         }
@@ -81,7 +84,8 @@ final class TdengineConnections implements ConnectionSource {
         });
         hikari.setMaximumPoolSize(config.getMaxPoolSize());
         hikari.setMinimumIdle(0);
-        hikari.setConnectionTimeout(config.getConnectTimeout().toMillis());
+        // 官方客户端建立连接时逐个尝试各节点，须留出全部试一遍的时间
+        hikari.setConnectionTimeout(config.getConnectTimeout().toMillis() * nodes.size());
         hikari.setConnectionTestQuery("SELECT 1");
         // 与其他驱动一致：创建客户端时不连接，首次使用时才报告连接错误
         hikari.setInitializationFailTimeout(-1);

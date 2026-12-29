@@ -93,6 +93,21 @@ class IotdbConnectionTest {
         }
     }
 
+    @Test
+    void switchesToReachableNode() throws Exception {
+        int unused;
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            unused = socket.getLocalPort();
+        }
+        // 客户端随机决定节点的先后，多试几次以覆盖先连到坏节点的情况
+        for (int i = 0; i < 5; i++) {
+            try (FakeServer server = new FakeServer(SUCCESS);
+                 TsdbClient client = client("127.0.0.1:" + unused + ", " + server.url())) {
+                assertReachesServer(client);
+            }
+        }
+    }
+
     private static final class FakeServer implements AutoCloseable {
         private final TServerSocket socket;
         private final TServer server;

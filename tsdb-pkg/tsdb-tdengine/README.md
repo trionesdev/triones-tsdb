@@ -33,9 +33,9 @@ client.schema().createTable("factory", new TableSchema("sensor",
 
 ## 配置
 
-`url` 为 taosAdapter 的 `host:port`，默认端口 6041，不是原生连接的 6030。用用户名和密码认证，或设置 `token`。
+`url` 为 taosAdapter 的 `host:port`，默认端口 6041，不是原生连接的 6030。多个节点用逗号分隔，如 `10.0.0.1:6041,10.0.0.2:6041`，各节点都要运行 taosAdapter。新连接优先选择连接数最少的节点，连不上时换下一个。用用户名和密码认证，或设置 `token`。
 
-所有数据库共用一个连接池，上限为 `maxPoolSize`；只有指定了数据库的原生语句，才会为该数据库另建同样大小的池。池满时最多等待 `connectTimeout`。
+所有数据库共用一个连接池，上限为 `maxPoolSize`；只有指定了数据库的原生语句，才会为该数据库另建同样大小的池。池满或无法连接时，最多等待 `connectTimeout` 乘以节点数，以便把各节点都试一遍。
 
 专有属性也可以写在 URL 中，如 `127.0.0.1:6041?string.length=128&useSSL=true`：
 
@@ -67,7 +67,7 @@ client.schema().createTable("factory", new TableSchema("sensor",
 ## 行为说明
 
 - **部分失败**：TDengine 的 INSERT 整条成功或失败，驱动会二分查找出错的点并写入其余的点。查找次数有上限，坏点很多时，个别正常的点可能一并报告失败，以 `WriteResult` 为准。
-- **断线**：自动重连并重试。持续断网时，每次尝试最多等待 `connectTimeout`，默认尝试 3 次后抛出可重试的异常。
+- **断线**：自动重连并重试。持续断网时，每次尝试最多等待 `connectTimeout` 乘以节点数，默认尝试 3 次后抛出可重试的异常。
 - **没有标签的点**会逐个报告失败。
 - **重复写入**：同一时间线、同一时间戳再次写入时，只覆盖这次写入的字段，保留其他字段。
 - **时间精度**：由各数据库建库时决定，驱动自动读取。`createDatabase` 使用服务端默认精度，需要其他精度时用 `nativeQuery` 建库。
@@ -92,4 +92,4 @@ mvn test -pl tsdb-pkg/tsdb-tdengine -am "-Dtest=Tdengine*IT" "-Dsurefire.failIfN
 
 - 时间范围首尾没有数据的窗口如何填充。
 - 向整数字段写入小数时，是报错还是取整。
-- 集群、微秒和纳秒精度。
+- 真实的多节点集群、微秒和纳秒精度。

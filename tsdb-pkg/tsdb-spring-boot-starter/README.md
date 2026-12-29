@@ -64,7 +64,7 @@ public class SensorService {
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `triones.tsdb.driver` | | 驱动名称或完整类名；未设置时不创建客户端 |
-| `triones.tsdb.url` | | 服务地址，设置了 `triones.tsdb.driver` 时必填；可用 `?name=value` 附带驱动专有属性 |
+| `triones.tsdb.url` | | 服务地址，集群的多个节点用逗号分隔，设置了 `triones.tsdb.driver` 时必填；可用 `?name=value` 附带驱动专有属性 |
 | `triones.tsdb.username` / `triones.tsdb.password` | | 用户名和密码 |
 | `triones.tsdb.token` | | 访问令牌，仅部分驱动支持 |
 | `triones.tsdb.database` | | 默认数据库，不会自动创建 |

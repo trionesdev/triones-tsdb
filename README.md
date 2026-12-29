@@ -94,6 +94,24 @@ TsdbConfig config = TsdbConfig.builder()
 - 用户名、密码、token、数据库、超时和 `maxPoolSize` 是通用配置，写在 URL 中会报错。
 - 参数名区分大小写。驱动不认识的参数不会报错，请核对拼写。
 
+### 集群
+
+`url` 中可写多个节点，用逗号分隔，参数写在最后：
+
+```java
+TsdbConfig config = TsdbConfig.builder()
+        .driver("iotdb")
+        .url("10.0.0.1:6667,10.0.0.2:6667,10.0.0.3:6667")
+        .build();
+```
+
+- 连接失败时自动换用其他节点，节点恢复后会重新使用。
+- 所有节点须属于同一个集群，并使用相同的凭据。不能用来连接多个独立的数据库。
+- 只连接写出的节点，不会自动发现其他节点。IoTDB 可用 `cluster.discovery` 开启自动发现。
+- InfluxDB 3 只有 Enterprise 支持集群。写入和查询由不同节点负责时，用 `query.nodes` 指定查询节点。
+
+各数据库的细节见各驱动的 README。
+
 ### 连接池
 
 连接池已内置在驱动中，操作时自动借还连接，不需要另外创建。`TsdbClient` 相当于 JDBC 的 `DataSource`，不要为每次请求创建新实例。每个池的最大连接数用 `TsdbConfig` 的 `maxPoolSize` 设置，默认 8；池的划分方式见各驱动的 README。

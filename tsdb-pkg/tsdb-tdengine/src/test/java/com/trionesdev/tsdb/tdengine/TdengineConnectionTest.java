@@ -37,9 +37,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @Timeout(60)
 class TdengineConnectionTest {
     private static TsdbException queryError(int port) {
+        return queryError("127.0.0.1:" + port, Duration.ofSeconds(2));
+    }
+
+    private static TsdbException queryError(String url, Duration connectTimeout) {
         try (TsdbClient client = TsdbClients.create(TsdbConfig.builder().driver("tdengine")
-                        .url("127.0.0.1:" + port).username("root").password("wrong")
-                        .connectTimeout(Duration.ofSeconds(2)).build(),
+                        .url(url).username("root").password("wrong")
+                        .connectTimeout(connectTimeout).build(),
                 ClientOptions.DEFAULT.withRetryPolicy(RetryPolicy.NONE))) {
             return assertThrows(TsdbException.class, () -> client.nativeQuery("SHOW DATABASES"));
         }
@@ -50,6 +54,16 @@ class TdengineConnectionTest {
         try (TsdbClient client = TsdbClients.create(TsdbConfig.builder().driver("tdengine")
                 .url("127.0.0.1:1").maxPoolSize(3).build())) {
             assertEquals(3, ((HikariDataSource) client.unwrap(DataSource.class)).getMaximumPoolSize());
+        }
+    }
+
+    @Test
+    void allowsTimeToTryEveryNode() {
+        try (TsdbClient client = TsdbClients.create(TsdbConfig.builder().driver("tdengine")
+                .url("127.0.0.1:1, 127.0.0.1:2").connectTimeout(Duration.ofSeconds(2)).build())) {
+            HikariDataSource pool = (HikariDataSource) client.unwrap(DataSource.class);
+            assertEquals("jdbc:TAOS-WS://127.0.0.1:1,127.0.0.1:2/", pool.getJdbcUrl());
+            assertEquals(4000, pool.getConnectionTimeout());
         }
     }
 
@@ -95,9 +109,21 @@ class TdengineConnectionTest {
                                     });
                         }
                     }).bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0)).sync().channel();
-            TsdbException e = queryError(((InetSocketAddress) server.localAddress()).getPort());
+            int port = ((InetSocketAddress) server.localAddress()).getPort();
+            TsdbException e = queryError(port);
             assertTrue(e.getMessage().contains("Authentication failure"), e.toString());
             assertFalse(e.isRetryable(), e.toString());
+
+            // 收到登录失败即证明跳过了连不上的节点。客户端随机决定先后，因此多试几次
+            int unused;
+            try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+                unused = socket.getLocalPort();
+            }
+            for (int i = 0; i < 4; i++) {
+                TsdbException other = queryError("127.0.0.1:" + unused + ",127.0.0.1:" + port,
+                        Duration.ofMillis(500));
+                assertTrue(other.getMessage().contains("Authentication failure"), other.toString());
+            }
         } finally {
             group.shutdownGracefully(0, 1, java.util.concurrent.TimeUnit.SECONDS);
         }

@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /** 收发 HTTP 请求，并把网络错误和状态码转换为统一异常。 */
@@ -43,7 +44,8 @@ final class InfluxHttp {
     }
 
     private final HttpClient client;
-    private final String baseUrl;
+    private final InfluxNodes nodes;
+    private final InfluxNodes queryNodes;
     private final String token;
     private final Duration connectTimeout;
     private final Duration requestTimeout;
@@ -51,7 +53,9 @@ final class InfluxHttp {
     private final Semaphore permits;
 
     InfluxHttp(TsdbConfig config) {
-        this.baseUrl = baseUrl(config.getUrl());
+        this.nodes = InfluxNodes.parse(config.getUrl(), "http");
+        String queryUrls = config.getProperties().get(DriverProvider.QUERY_NODES);
+        this.queryNodes = queryUrls == null ? nodes : InfluxNodes.parse(queryUrls, nodes.scheme());
         this.token = config.getToken();
         this.connectTimeout = config.getConnectTimeout();
         this.requestTimeout = config.getRequestTimeout();
@@ -60,60 +64,48 @@ final class InfluxHttp {
                 .connectTimeout(connectTimeout).build();
     }
 
-    private static String baseUrl(String url) {
-        String address = url.strip().replaceAll("/+$", "");
-        if (!address.contains("://")) {
-            address = "http://" + address;
-        }
-        try {
-            URI uri = URI.create(address);
-            if (uri.getHost() != null && uri.getUserInfo() == null
-                    && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
-                return address;
-            }
-        } catch (IllegalArgumentException e) {
-            // 与其他不合法的地址一样，在下面报告；不输出地址，其中可能含有敏感信息
-        }
-        throw new IllegalArgumentException("Expected an InfluxDB URL such as host:8181 or https://host:8181");
-    }
-
     HttpClient client() {
         return client;
     }
 
     Response post(String path, Map<String, String> query, String contentType, byte[] body) {
-        return send(request(path, query).header("Content-Type", contentType)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build());
+        return send(nodes, path, query, request -> request.header("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
     }
 
     Response postJson(String path, Object body) {
-        try {
-            return post(path, Map.of(), "application/json", JSON.writeValueAsBytes(body));
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+        return post(path, Map.of(), "application/json", toJson(body));
+    }
+
+    /** 发往负责查询的节点。 */
+    Response query(String path, Object body) {
+        byte[] json = toJson(body);
+        return send(queryNodes, path, Map.of(), request -> request.header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json)));
     }
 
     Response delete(String path, Map<String, String> query) {
-        return send(request(path, query).DELETE().build());
+        return send(nodes, path, query, HttpRequest.Builder::DELETE);
     }
 
-    private HttpRequest.Builder request(String path, Map<String, String> query) {
-        String parameters = query.entrySet().stream()
-                .map(e -> encode(e.getKey()) + "=" + encode(e.getValue())).collect(Collectors.joining("&"));
-        HttpRequest.Builder request = HttpRequest.newBuilder(
-                URI.create(baseUrl + path + (parameters.isEmpty() ? "" : "?" + parameters)));
-        if (token != null) {
-            request.header("Authorization", "Bearer " + token);
+    private static byte[] toJson(Object body) {
+        try {
+            return JSON.writeValueAsBytes(body);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
         }
-        return request;
     }
 
     private static String encode(String text) {
         return URLEncoder.encode(text, StandardCharsets.UTF_8);
     }
 
-    private Response send(HttpRequest request) {
+    /** 连接失败时立即换下一个节点。所有请求重复执行的结果都相同，因此断线时即使服务端可能已执行，也可以重发。 */
+    private Response send(InfluxNodes targets, String path, Map<String, String> query,
+                          UnaryOperator<HttpRequest.Builder> content) {
+        String parameters = query.entrySet().stream()
+                .map(e -> encode(e.getKey()) + "=" + encode(e.getValue())).collect(Collectors.joining("&"));
+        String target = path + (parameters.isEmpty() ? "" : "?" + parameters);
         try {
             if (!permits.tryAcquire(connectTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 throw new TsdbException("InfluxDB: no connection available within " + connectTimeout, null, true);
@@ -121,6 +113,36 @@ final class InfluxHttp {
         } catch (InterruptedException e) {
             throw interrupted(e);
         }
+        try {
+            IOException failure = null;
+            for (InfluxNodes.Node node : targets.candidates()) {
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(node.baseUrl + target));
+                if (token != null) {
+                    request.header("Authorization", "Bearer " + token);
+                }
+                try {
+                    Response response = exchange(content.apply(request).build());
+                    node.succeeded();
+                    return response;
+                } catch (SSLException e) {
+                    // 证书等 TLS 问题是配置错误，重试无益，也不应被其他节点掩盖
+                    throw new TsdbException("InfluxDB: " + e, e, false);
+                } catch (IOException e) {
+                    node.failed();
+                    failure = e;
+                } catch (TimeoutException e) {
+                    // 已等待较长时间，不在这里换节点，由 core 重试时再换
+                    node.failed();
+                    throw new TsdbException("InfluxDB: no response within " + requestTimeout, e, true);
+                }
+            }
+            throw new TsdbException("InfluxDB: " + failure, failure, true);
+        } finally {
+            permits.release();
+        }
+    }
+
+    private Response exchange(HttpRequest request) throws IOException, TimeoutException {
         // HttpRequest.timeout 只计到收到响应头为止，因此在这里限制包括响应体在内的总时间
         CompletableFuture<HttpResponse<byte[]>> future =
                 client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
@@ -128,18 +150,15 @@ final class InfluxHttp {
             HttpResponse<byte[]> response = future.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
             return new Response(response.statusCode(), response.body());
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            // 证书等 TLS 问题重试无益
-            boolean retryable = cause instanceof IOException && !(cause instanceof SSLException);
-            throw new TsdbException("InfluxDB: " + cause, cause, retryable);
-        } catch (TimeoutException e) {
-            throw new TsdbException("InfluxDB: no response within " + requestTimeout, e, true);
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new TsdbException("InfluxDB: " + e.getCause(), e.getCause());
         } catch (InterruptedException e) {
             throw interrupted(e);
         } finally {
             // 已完成时不起作用；超时或中断时中止请求
             future.cancel(true);
-            permits.release();
         }
     }
 
@@ -161,6 +180,7 @@ final class InfluxHttp {
         String reason = switch (response.status()) {
             case 401 -> " (missing or invalid token)";
             case 403 -> " (token lacks permission)";
+            case 405 -> " (this node may not accept queries, see property '" + DriverProvider.QUERY_NODES + "')";
             default -> "";
         };
         return new TsdbException("InfluxDB: HTTP " + response.status() + reason

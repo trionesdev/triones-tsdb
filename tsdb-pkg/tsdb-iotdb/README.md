@@ -28,7 +28,7 @@ client.schema().createDatabase("factory");
 
 ## 配置
 
-`url` 为 `host:port`，多个节点用逗号分隔。用用户名和密码认证，不支持 `token`。
+`url` 为 `host:port`，多个节点用逗号分隔，如 `10.0.0.1:6667,10.0.0.2:6667`。每个会话随机选择一个节点，断线时自动换到其他节点。用用户名和密码认证，不支持 `token`。
 
 每个数据库使用一个会话池，`maxPoolSize` 是每个池的上限。访问的数据库很多时，总会话数最多约为“数据库数 × `maxPoolSize`”，应相应调小。池满时最多等待 `requestTimeout`。
 
@@ -84,4 +84,4 @@ mvn test -pl tsdb-pkg/tsdb-iotdb -am "-Dtest=Iotdb*IT" "-Dsurefire.failIfNoSpeci
 
 测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库（视图测试还有同名的树库 `root.tsdb_it_…`），结束后删除，账号需要有建库和删库权限。
 
-尚未验证：多节点集群与 `cluster.discovery=true`、微秒和纳秒精度。
+尚未验证：真实的多节点集群与 `cluster.discovery=true`、微秒和纳秒精度。

@@ -166,7 +166,7 @@ final class Driver implements TsdbDriver {
     }
 
     private List<JsonNode> read(String database, String sql) {
-        InfluxHttp.Response response = http.postJson("/api/v3/query_sql",
+        InfluxHttp.Response response = http.query("/api/v3/query_sql",
                 Map.of("db", LineProtocol.lower(database), "q", sql, "format", "jsonl"));
         if (!response.isSuccess()) {
             throw InfluxHttp.error(response);

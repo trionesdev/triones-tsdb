@@ -36,15 +36,19 @@ class InfluxdbReconnectIT {
     private static final int CONNECTIONS = 6;
 
     private final String database = "tsdb_it_" + UUID.randomUUID().toString().substring(0, 8);
+    private String host;
+    private int port;
     private TcpProxy proxy;
     private TsdbClient client;
 
     @BeforeEach
     void connect() throws Exception {
         // 只支持 http，因为证书与代理地址不符
-        String[] url = System.getenv(InfluxTestDatabase.URL).strip().replaceFirst("^http://", "").split("[/?]", 2);
+        String[] url = System.getenv(InfluxTestDatabase.URL).strip().replaceFirst("^http://", "").split("[,/?]", 2);
         int colon = url[0].lastIndexOf(':');
-        proxy = new TcpProxy(url[0].substring(0, colon), Integer.parseInt(url[0].substring(colon + 1)));
+        host = url[0].substring(0, colon);
+        port = Integer.parseInt(url[0].substring(colon + 1));
+        proxy = new TcpProxy(host, port);
         client = TsdbClients.create(InfluxTestDatabase.config(proxy.url())
                 .database(database).connectTimeout(Duration.ofSeconds(3)).build());
         client.schema().createDatabase(database);
@@ -66,12 +70,20 @@ class InfluxdbReconnectIT {
     }
 
     private void write(int second) {
+        write(client, second);
+    }
+
+    private static void write(TsdbClient client, int second) {
         WriteResult result = client.write(List.of(Point.builder("reconnect").tag("device", "a").field("v", second)
                 .timestamp(T0.plusSeconds(second)).build()));
         assertEquals(List.of(), result.failures());
     }
 
     private long count() {
+        return count(client);
+    }
+
+    private static long count(TsdbClient client) {
         return client.query(TsQuery.from("reconnect").range(T0, T0.plusSeconds(3600))
                 .select(Selection.count("v")).build()).rows().get(0).getLong("count_v");
     }
@@ -128,5 +140,25 @@ class InfluxdbReconnectIT {
         assertEquals(1, count());
         write(1);
         assertEquals(2, count());
+    }
+
+    /** 两个代理指向同一个数据库，模拟两个节点。 */
+    @Test
+    void switchesToAnotherNode() throws Exception {
+        try (TcpProxy other = new TcpProxy(host, port);
+             TsdbClient cluster = TsdbClients.create(InfluxTestDatabase.config(proxy.url() + "," + other.url())
+                     .database(database).connectTimeout(Duration.ofSeconds(3)).build())) {
+            for (TcpProxy down : List.of(proxy, other)) {
+                for (int i = 0; i < 5; i++) {
+                    assertEquals(1, count(cluster));
+                }
+                down.disconnect(true);
+                for (int i = 0; i < 5; i++) {
+                    assertEquals(1, count(cluster));
+                }
+                write(cluster, 0);
+                down.restore();
+            }
+        }
     }
 }

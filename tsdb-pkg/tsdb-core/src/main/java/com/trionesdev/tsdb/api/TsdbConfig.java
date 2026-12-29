@@ -53,7 +53,7 @@ public final class TsdbConfig {
         return driver;
     }
 
-    /** 服务地址，不含 {@code ?} 之后的参数。 */
+    /** 服务地址，多个节点以逗号分隔，不含 {@code ?} 之后的参数。 */
     public String getUrl() {
         return url;
     }
@@ -122,7 +122,8 @@ public final class TsdbConfig {
 
         /**
          * 服务地址，可附带驱动专有属性，如 {@code host:port?name=value&name2=value2}，
-         * 等同于 {@link #property}。特殊字符须做百分号编码。用户名、密码、超时等通用配置不能放在这里。
+         * 等同于 {@link #property}。集群的多个节点用逗号分隔，参数写在最后，如
+         * {@code host1:port,host2:port?name=value}。特殊字符须做百分号编码。用户名、密码、超时等通用配置不能放在这里。
          */
         public Builder url(String url) {
             this.url = url;

@@ -63,11 +63,19 @@ class IotdbReconnectIT {
     }
 
     private void write(int second) {
+        write(client, second);
+    }
+
+    private static void write(TsdbClient client, int second) {
         assertTrue(client.write(List.of(Point.builder("reconnect").tag("device", "a").field("v", second)
                 .timestamp(T0.plusSeconds(second)).build())).isSuccess());
     }
 
     private long count() {
+        return count(client);
+    }
+
+    private static long count(TsdbClient client) {
         return client.query(TsQuery.from("reconnect").range(T0, T0.plusSeconds(3600))
                 .select(Selection.count("v")).build()).rows().get(0).getLong("count_v");
     }
@@ -124,5 +132,31 @@ class IotdbReconnectIT {
         assertEquals(1, count());
         write(1);
         assertEquals(2, count());
+    }
+
+    /** 两个代理指向同一个数据库，模拟两个节点。 */
+    @Test
+    void switchesToAnotherNode() throws Exception {
+        String node = System.getenv("IOTDB_TEST_URL").split(",")[0].strip();
+        int colon = node.lastIndexOf(':');
+        String host = node.substring(0, colon);
+        int port = Integer.parseInt(node.substring(colon + 1));
+        try (TcpProxy other = new TcpProxy(host, port);
+             TsdbClient cluster = TsdbClients.create(TsdbConfig.builder().driver("iotdb")
+                     .url(proxy.url() + "," + other.url()).username(System.getenv("IOTDB_TEST_USERNAME"))
+                     .password(System.getenv("IOTDB_TEST_PASSWORD")).database(database)
+                     .connectTimeout(Duration.ofSeconds(3)).build())) {
+            for (TcpProxy down : List.of(proxy, other)) {
+                for (int i = 0; i < 5; i++) {
+                    assertEquals(1, count(cluster));
+                }
+                down.disconnect(true);
+                for (int i = 0; i < 5; i++) {
+                    assertEquals(1, count(cluster));
+                }
+                write(cluster, 0);
+                down.restore();
+            }
+        }
     }
 }
