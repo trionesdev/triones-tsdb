@@ -6,12 +6,12 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** {@code tsdb.*} 配置，含义同 {@link com.trionesdev.tsdb.api.TsdbConfig}。 */
+/** {@code triones.tsdb.*} 配置，含义同 {@link com.trionesdev.tsdb.api.TsdbConfig}。 */
 @ConfigurationProperties("triones.tsdb")
 public class TsdbProperties {
     /** 驱动名称（如 iotdb、tdengine），或驱动入口类的完整类名。未设置时不创建客户端。 */
     private String driver;
-    /** 服务地址，格式由驱动决定，通常为 host:port。 */
+    /** 服务地址，格式由驱动决定，通常为 host:port，可用 ?name=value 附带驱动专有属性。 */
     private String url;
     /** 用户名。 */
     private String username;

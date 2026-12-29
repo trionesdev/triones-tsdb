@@ -1,0 +1,209 @@
+package com.trionesdev.tsdb.mapping;
+
+import com.trionesdev.tsdb.api.TsdbConfig;
+import com.trionesdev.tsdb.api.model.DataType;
+import com.trionesdev.tsdb.api.model.Point;
+import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.QueryResult;
+import com.trionesdev.tsdb.api.query.Selection;
+import com.trionesdev.tsdb.api.query.TagFilter;
+import com.trionesdev.tsdb.api.query.TimeRange;
+import com.trionesdev.tsdb.api.query.TsQuery;
+import com.trionesdev.tsdb.core.ClientOptions;
+import com.trionesdev.tsdb.core.FakeDriver;
+import com.trionesdev.tsdb.core.TsdbClients;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TsdbTemplateTest {
+    private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+    private static final TimeRange RANGE = new TimeRange(T0, T0.plusSeconds(60));
+
+    private final RecordingDriver driver = new RecordingDriver();
+    private final TsdbTemplate template = new TsdbTemplate(TsdbClients.create(driver,
+            TsdbConfig.builder().driver("fake").url("x").database("main").build(), ClientOptions.DEFAULT));
+
+    enum Status { OK, BROKEN { } }
+
+    static class Base {
+        @TsTime
+        private Date at;
+        @TsTag("device_id")
+        private String device;
+    }
+
+    @TsTable("sensor")
+    static class Sensor extends Base {
+        static final String CONSTANT = "x";
+        @TsTag
+        private Integer line;
+        private Double temperature;
+        @TsField("state")
+        private Status status;
+        private short level = 7;
+        private transient Object cache = new Object();
+        @TsIgnore
+        private Object ignored = new Object();
+
+        private Sensor() {
+        }
+    }
+
+    @TsTable(value = "meter", database = "other")
+    record Meter(Instant time, @TsTag String device, Long total, @TsIgnore Object extra) {
+    }
+
+    record Average(long time, String device, double avgTemp, int count) {
+    }
+
+    private static Sensor sensor(String device) {
+        Sensor sensor = new Sensor();
+        ((Base) sensor).at = Date.from(T0);
+        ((Base) sensor).device = device;
+        sensor.status = Status.BROKEN;
+        return sensor;
+    }
+
+    @Test
+    void savesClassWithInheritedPropertiesAndSkipsNulls() {
+        Sensor sensor = sensor("d1");
+        assertTrue(template.save(sensor).isSuccess());
+        assertEquals("main", driver.database);
+        assertEquals(new Point("sensor", Map.of("device_id", "d1"), Map.of("state", "BROKEN", "level", 7), T0),
+                driver.points.get(0));
+        sensor.line = 3;
+        assertEquals(Map.of("device_id", "d1", "line", "3"), template.toPoint(sensor).tags());
+    }
+
+    @Test
+    void savesRecordToItsDatabase() {
+        template.save(new Meter(T0, "d1", 5L, "ignored"));
+        assertEquals("other", driver.database);
+        assertEquals(Map.of("total", 5L), driver.points.get(0).fields());
+    }
+
+    @Test
+    void writesNothingWhenAnyEntityIsInvalid() {
+        for (List<?> entities : List.of(Arrays.asList(sensor("a"), null), List.of(sensor("a"), new Object()),
+                List.of(sensor("a"), new Meter(T0, "d", 1L, null)))) {
+            assertThrows(IllegalArgumentException.class, () -> template.saveAll(entities));
+        }
+        String message = assertThrows(IllegalArgumentException.class, () -> template.saveAll(
+                List.of(new Meter(T0, "d", 1L, null), new Meter(null, "d", 1L, null)))).getMessage();
+        assertTrue(message.startsWith("Entity 1:"), message);
+        assertThrows(IllegalArgumentException.class, () -> template.save(new Meter(T0, "d", null, null)));
+        assertNull(driver.points);
+    }
+
+    @Test
+    void findsEntities() {
+        driver.result = new QueryResult(List.of("time", "device_id", "line", "temperature", "state", "level"),
+                List.of(Arrays.asList(T0, "d1", "3", 1.5, "OK", 4), Arrays.asList(T0, "d2", null, null, null, 5)));
+        List<Sensor> found = template.find(Sensor.class, RANGE, TagFilter.eq("device_id", "d1"));
+        assertEquals(List.of("device_id", "line"), driver.query.selectTags());
+        assertEquals(List.of("temperature", "state", "level"),
+                driver.query.selections().stream().map(Selection::field).toList());
+        Sensor first = found.get(0);
+        assertEquals(Date.from(T0), ((Base) first).at);
+        assertEquals("d1", ((Base) first).device);
+        assertEquals(3, first.line);
+        assertEquals(1.5, first.temperature);
+        assertEquals(Status.OK, first.status);
+        assertEquals(4, first.level);
+        assertNotNull(first.cache);
+        assertNull(found.get(1).temperature);
+        assertNull(found.get(1).line);
+    }
+
+    @Test
+    void mapsAggregatesToPlainRecordIgnoringCase() {
+        driver.result = new QueryResult(List.of("time", "device", "AVGTEMP", "count", "unknown"),
+                List.of(Arrays.asList(T0, "d1", 1.5f, 2.0, "x")));
+        TsQuery query = template.from(Meter.class).range(RANGE).select(Selection.avg("total")).build();
+        assertEquals("other", query.database());
+        assertEquals(List.of(new Average(T0.toEpochMilli(), "d1", 1.5, 2)), template.query(query, Average.class));
+    }
+
+    @Test
+    void refusesLossyOrMissingValues() {
+        TsQuery query = template.from(Meter.class).range(RANGE).select("total").build();
+        List<String> columns = List.of("time", "avgTemp", "count");
+        for (List<Object> row : List.of(Arrays.<Object>asList(T0, 1.0, 2.5), Arrays.<Object>asList(T0, 1.0, 1L << 40),
+                Arrays.<Object>asList(T0, null, 1), Arrays.<Object>asList(T0, "text", 1))) {
+            driver.result = new QueryResult(columns, List.of(row));
+            assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class), row.toString());
+        }
+        driver.result = new QueryResult(List.of("time"), List.of(List.of(T0)));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class))
+                .getMessage().contains("avgTemp"));
+    }
+
+    @Test
+    void derivesSchema() {
+        assertEquals(List.of("device_id", "line"), EntityMapping.of(Sensor.class).schema().tags());
+        assertEquals(Map.of("temperature", DataType.DOUBLE, "state", DataType.STRING, "level", DataType.INT32),
+                EntityMapping.of(Sensor.class).schema().fields());
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> template.createTable(Sensor.class))
+                .getMessage().contains("database"));
+    }
+
+    @TsTable("t")
+    record NoTime(int v) {
+    }
+
+    @TsTable("t")
+    record NoField(Instant time) {
+    }
+
+    @TsTable("t")
+    record BadType(Instant time, List<String> v) {
+    }
+
+    @TsTable("t")
+    record Duplicate(Instant time, int v, @TsField("V") int w) {
+    }
+
+    @TsTable("t")
+    record TwoTimes(@TsTime Instant a, @TsTime Instant b, int v) {
+    }
+
+    @TsTable("t")
+    record Conflicting(Instant time, @TsTag @TsField("x") String v) {
+    }
+
+    @Test
+    void rejectsInvalidEntities() {
+        for (Class<?> type : List.of(NoTime.class, NoField.class, BadType.class, Duplicate.class, TwoTimes.class,
+                Conflicting.class, Average.class)) {
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> template.from(type), type.getName())
+                    .getMessage().contains(type.getName()));
+        }
+    }
+
+    private static final class RecordingDriver extends FakeDriver {
+        private String database;
+        private List<Point> points;
+        private TsQuery query;
+        private QueryResult result = QueryResult.empty();
+
+        @Override
+        public WriteResult write(String database, List<Point> points) {
+            this.database = database;
+            this.points = points;
+            return super.write(database, points);
+        }
+
+        @Override
+        public QueryResult query(TsQuery query) {
+            this.query = query;
+            return result;
+        }
+    }
+}

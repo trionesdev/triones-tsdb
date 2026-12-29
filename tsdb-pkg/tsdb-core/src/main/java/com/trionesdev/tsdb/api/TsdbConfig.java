@@ -20,7 +20,8 @@ public final class TsdbConfig {
 
     private TsdbConfig(Builder builder) {
         this.driver = Objects.requireNonNull(builder.driver, "driver");
-        this.url = Objects.requireNonNull(builder.url, "url");
+        UrlParameters parsed = UrlParameters.parse(Objects.requireNonNull(builder.url, "url"));
+        this.url = parsed.address();
         this.username = builder.username;
         this.password = builder.password;
         this.token = builder.token;
@@ -31,7 +32,9 @@ public final class TsdbConfig {
             throw new IllegalArgumentException("maxPoolSize must be positive");
         }
         this.maxPoolSize = builder.maxPoolSize;
-        this.properties = Map.copyOf(builder.properties);
+        Map<String, String> merged = new LinkedHashMap<>(parsed.parameters());
+        merged.putAll(builder.properties);
+        this.properties = Map.copyOf(merged);
     }
 
     public static Builder builder() {
@@ -50,6 +53,7 @@ public final class TsdbConfig {
         return driver;
     }
 
+    /** 服务地址，不含 {@code ?} 之后的参数。 */
     public String getUrl() {
         return url;
     }
@@ -84,6 +88,7 @@ public final class TsdbConfig {
         return maxPoolSize;
     }
 
+    /** 驱动专有属性，包含 URL 中的参数；两处都设置了同一属性时，以 {@link Builder#property} 为准。 */
     public Map<String, String> getProperties() {
         return properties;
     }
@@ -115,6 +120,10 @@ public final class TsdbConfig {
             return this;
         }
 
+        /**
+         * 服务地址，可附带驱动专有属性，如 {@code host:port?name=value&name2=value2}，
+         * 等同于 {@link #property}。特殊字符须做百分号编码。用户名、密码、超时等通用配置不能放在这里。
+         */
         public Builder url(String url) {
             this.url = url;
             return this;

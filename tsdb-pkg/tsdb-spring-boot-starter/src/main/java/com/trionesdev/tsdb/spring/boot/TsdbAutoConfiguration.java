@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.util.StringUtils;
 
 /**
- * 按 {@code tsdb.*} 配置创建 {@link TsdbClient}。未设置 {@code tsdb.driver}，或用户已定义 {@link TsdbClient} 时不生效。
+ * 按 {@code triones.tsdb.*} 配置创建 {@link TsdbClient}。未设置 {@code triones.tsdb.driver}，或用户已定义 {@link TsdbClient} 时不生效。
  * 如有 {@link ClientOptions} Bean 则使用它，否则使用默认选项。
  */
 @AutoConfiguration
@@ -31,7 +31,7 @@ public class TsdbAutoConfiguration {
 
     private static TsdbConfig config(TsdbProperties properties) {
         if (!StringUtils.hasText(properties.getUrl())) {
-            throw new InvalidConfigurationPropertyValueException("tsdb.url", properties.getUrl(), "It must be set");
+            throw new InvalidConfigurationPropertyValueException("triones.tsdb.url", properties.getUrl(), "It must be set");
         }
         TsdbConfig.Builder builder = TsdbConfig.builder();
         // 未配置的项使用 TsdbConfig 自身的默认值

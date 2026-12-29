@@ -4,6 +4,8 @@ import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.spi.TsdbDriver;
 import com.trionesdev.tsdb.spi.TsdbDriverProvider;
 
+import java.util.Set;
+
 /**
  * TDengine 3.x 驱动，名称为 {@value #NAME}，通过 taosAdapter 的 WebSocket 连接，不需要本地原生客户端。
  *
@@ -15,11 +17,13 @@ import com.trionesdev.tsdb.spi.TsdbDriverProvider;
  *   <li>{@value #TIME_COLUMN}：主键时间列的实际名称，默认 ts。</li>
  *   <li>{@value #STRING_LENGTH}：建表时字符串列和标签的最大字符数，默认 255。</li>
  * </ul>
+ * 其他属性原样传给官方 JDBC 客户端，如 {@code useSSL}。
  */
 public final class DriverProvider implements TsdbDriverProvider {
     public static final String NAME = "tdengine";
     public static final String TIME_COLUMN = "time.column";
     public static final String STRING_LENGTH = "string.length";
+    static final Set<String> OWN_PROPERTIES = Set.of(TIME_COLUMN, STRING_LENGTH);
 
     @Override
     public String name() {

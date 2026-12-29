@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -93,9 +94,33 @@ class ModelTest {
 
     @Test
     void configToStringHidesSecrets() {
-        String text = TsdbConfig.builder().driver("x").url("jdbc:x://h?password=s3cret").password("s3cret")
+        String text = TsdbConfig.builder().driver("x").url("jdbc:x://root:s3cret@h?secret=s3cret").password("s3cret")
                 .token("s3cret").property("key", "s3cret").build().toString();
         assertFalse(text.contains("s3cret"));
+    }
+
+    private static TsdbConfig.Builder url(String url) {
+        return TsdbConfig.builder().driver("x").url(url);
+    }
+
+    @Test
+    void readsPropertiesFromUrl() {
+        TsdbConfig config = url("h1:1,h2:2?a=1&zone=UTC+8&text=x%26y%3D%25&empty=&b=url&")
+                .property("b", "explicit").property("c", "3").build();
+        assertEquals("h1:1,h2:2", config.getUrl());
+        assertEquals(Map.of("a", "1", "zone", "UTC+8", "text", "x&y=%", "empty", "", "b", "explicit", "c", "3"),
+                config.getProperties());
+        assertEquals("h:1", url("h:1?").build().getUrl());
+    }
+
+    @Test
+    void rejectsInvalidUrlParametersWithoutLeakingValues() {
+        for (String query : List.of("s3cret", "=s3cret", "a=1&a=s3cret", "a=%zzs3cret", "password=s3cret",
+                "user=s3cret", "max-pool-size=s3cret", "connectTimeout=s3cret")) {
+            String message = assertThrows(IllegalArgumentException.class, () -> url("h?" + query).build(), query)
+                    .getMessage();
+            assertFalse(message.contains("s3cret"), message);
+        }
     }
 
     @Test

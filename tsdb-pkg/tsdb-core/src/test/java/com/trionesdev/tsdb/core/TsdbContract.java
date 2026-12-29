@@ -18,6 +18,9 @@ import com.trionesdev.tsdb.api.query.TagFilter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
+import com.trionesdev.tsdb.mapping.TsTable;
+import com.trionesdev.tsdb.mapping.TsTag;
+import com.trionesdev.tsdb.mapping.TsdbTemplate;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -189,6 +192,22 @@ public abstract class TsdbContract {
         QueryResult result = client.query(query("limits").groupByTag("device").select(Selection.max("v"))
                 .window(Duration.ofMinutes(1)).orderByTime(Order.DESC).limit(3).build());
         assertEquals(List.of(at(60), at(60), at(0)), result.rows().stream().map(Row::getTime).toList());
+    }
+
+    @TsTable("entities")
+    public record Entity(@TsTag String device, @TsTag Integer line, Double temperature, Boolean online,
+                         Instant time) {
+    }
+
+    @Test
+    void savesAndFindsEntities() {
+        TsdbTemplate template = new TsdbTemplate(client);
+        template.createTable(database, Entity.class);
+        List<Entity> entities = List.of(new Entity("a", 1, 1.5, true, T0),
+                new Entity("a", 1, null, false, T0.plusSeconds(1)));
+        assertEquals(List.of(), template.saveAll(entities).failures());
+        assertEquals(entities, template.find(Entity.class, new TimeRange(T0, T0.plusSeconds(60)),
+                TagFilter.eq("line", "1")));
     }
 
     @Test

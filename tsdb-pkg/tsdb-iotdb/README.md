@@ -32,6 +32,8 @@ client.schema().createDatabase("factory");
 
 每个数据库使用一个会话池，`maxPoolSize` 是每个池的上限。访问的数据库很多时，总会话数最多约为“数据库数 × `maxPoolSize`”，应相应调小。池满时最多等待 `requestTimeout`。
 
+专有属性也可以写在 URL 中，如 `127.0.0.1:6667?cluster.discovery=true`；多个节点时写在最后一个节点之后。只支持下表中的属性：
+
 | 专有属性 | 默认值 | 说明 |
 |---|---|---|
 | `cluster.discovery` | `false` | 是否改用服务端上报的节点地址 |

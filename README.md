@@ -65,6 +65,22 @@ for (Row row : rows) {
 }
 ```
 
+### URL 参数
+
+驱动专有属性可以写在 URL 的 `?` 之后，效果与 `property(name, value)` 相同，所有驱动都支持：
+
+```java
+TsdbConfig config = TsdbConfig.builder()
+        .driver("tdengine")
+        .url("127.0.0.1:6041?string.length=128&useSSL=true")
+        .build();
+```
+
+- 两处都设置了同一属性时，以 `property` 为准。
+- 值中的 `&`、`%`、`#` 等特殊字符须做百分号编码，如 `%26`；`+` 保持原样。
+- 用户名、密码、token、数据库、超时和 `maxPoolSize` 是通用配置，写在 URL 中会报错。
+- 参数名区分大小写。驱动不认识的参数不会报错，请核对拼写。
+
 ### 连接池
 
 连接池已内置在驱动中，操作时自动借还连接，不需要另外创建。`TsdbClient` 相当于 JDBC 的 `DataSource`，不要为每次请求创建新实例。每个池的最大连接数用 `TsdbConfig` 的 `maxPoolSize` 设置，默认 8；池的划分方式见各驱动的 README。
@@ -104,6 +120,55 @@ for (Row row : rows) {
 **删除**的标签条件只支持等于和 IN。
 
 **异常**：数据库操作失败抛出 `TsdbException`，参数不合法抛出 `IllegalArgumentException`，数据库不支持所需能力时抛出 `UnsupportedCapabilityException`。
+
+## 实体映射
+
+`TsdbTemplate` 在 `TsdbClient` 之上提供实体映射，免去手写 `Point` 和 `Row` 的转换：
+
+```java
+@TsTable("sensor")
+public record SensorData(@TsTag String device, Double temperature, Instant time) {
+}
+
+public record HourlyAverage(Instant time, String device, Double avgTemp) {
+}
+```
+
+```java
+TsdbTemplate template = new TsdbTemplate(client);
+template.createTable("factory", SensorData.class);
+
+Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+WriteResult saved = template.save(new SensorData("d1", 21.5, now));   // 同样需要检查结果
+
+// 查询实体
+TimeRange lastDay = TimeRange.last(Duration.ofDays(1));
+List<SensorData> data = template.find(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
+
+// 聚合结果映射到普通的类，按列名对应
+List<HourlyAverage> averages = template.query(template.from(SensorData.class)
+        .range(lastDay)
+        .select(Selection.avg("temperature").as("avgTemp"))
+        .groupByTag("device")
+        .window(Duration.ofHours(1))
+        .build(), HourlyAverage.class);
+```
+
+| 注解 | 用途 | 支持的类型 |
+|---|---|---|
+| `@TsTable` | 表名，可选 `database`；写入和建表必需 | 普通类、record |
+| `@TsTime` | 时间戳，有且只有一个；名为 `time` 的属性可省略 | `Instant`、`Date`、毫秒 `long` |
+| `@TsTag` | 标签，可指定列名 | `String`、枚举、整数、`Boolean` |
+| `@TsField` | 只在字段列名与属性名不同时需要 | 基本类型及包装类、`String`、枚举 |
+| `@TsIgnore` | 不参与映射；普通类也可用 `transient` | |
+
+- 未加注解的属性都是字段，列名就是属性名，不会转换成下划线形式。
+- 查询条件中使用的是列名，不是属性名。
+- 可能缺失的值请用 `Double` 等包装类型：基本类型写入时总是有值，读到 null 会报错。
+- 数值不能精确转换成整数属性时报错，不会截断，例如平均值应使用 `Double`。
+- `saveAll` 中有实体不能转换时抛出异常，一个都不写入。
+- `find` 会把结果全部载入内存，数据量大时用 `template.selectFrom(...)` 加 `limit`。
+- 配合 `BatchWriter` 时用 `writer.add(template.toPoint(entity))`。
 
 ## 批量写入
 

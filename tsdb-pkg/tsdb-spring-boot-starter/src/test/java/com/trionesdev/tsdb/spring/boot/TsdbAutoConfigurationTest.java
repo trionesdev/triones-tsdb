@@ -7,6 +7,7 @@ import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.core.ClientOptions;
 import com.trionesdev.tsdb.core.FakeDriver;
 import com.trionesdev.tsdb.core.TsdbClients;
+import com.trionesdev.tsdb.mapping.TsdbTemplate;
 import com.trionesdev.tsdb.spi.TsdbDriver;
 import com.trionesdev.tsdb.spi.TsdbDriverProvider;
 import org.junit.jupiter.api.Test;
@@ -22,16 +23,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TsdbAutoConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(TsdbAutoConfiguration.class));
+            .withConfiguration(AutoConfigurations.of(
+                    TsdbAutoConfiguration.class, TsdbTemplateAutoConfiguration.class));
     private final ApplicationContextRunner configured = runner.withPropertyValues(
-            "tsdb.driver=" + RecordingProvider.class.getName(), "tsdb.url=localhost:1");
+            "triones.tsdb.driver=" + RecordingProvider.class.getName(), "triones.tsdb.url=localhost:1");
 
     @Test
     void bindsAllPropertiesAndClosesClient() {
         RecordingDriver[] driver = new RecordingDriver[1];
-        configured.withPropertyValues("tsdb.username=u", "tsdb.password=p", "tsdb.token=t", "tsdb.database=factory",
-                "tsdb.connect-timeout=2s", "tsdb.request-timeout=5s", "tsdb.max-pool-size=16",
-                "tsdb.properties.cluster.discovery=true", "tsdb.properties.string.length=64").run(context -> {
+        configured.withPropertyValues("triones.tsdb.username=u", "triones.tsdb.password=p", "triones.tsdb.token=t", "triones.tsdb.database=factory",
+                "triones.tsdb.connect-timeout=2s", "triones.tsdb.request-timeout=5s", "triones.tsdb.max-pool-size=16",
+                "triones.tsdb.properties.cluster.discovery=true", "triones.tsdb.properties.string.length=64").run(context -> {
             driver[0] = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class);
             TsdbConfig config = driver[0].config;
             assertThat(config.getUrl()).isEqualTo("localhost:1");
@@ -50,6 +52,15 @@ class TsdbAutoConfigurationTest {
     }
 
     @Test
+    void readsPropertiesFromUrl() {
+        configured.withPropertyValues("triones.tsdb.url=localhost:1?a=1&b=url", "triones.tsdb.properties.b=yaml").run(context -> {
+            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class).config;
+            assertThat(config.getUrl()).isEqualTo("localhost:1");
+            assertThat(config.getProperties()).isEqualTo(Map.of("a", "1", "b", "yaml"));
+        });
+    }
+
+    @Test
     void keepsCoreDefaults() {
         configured.run(context -> {
             TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class).config;
@@ -60,20 +71,36 @@ class TsdbAutoConfigurationTest {
 
     @Test
     void doesNothingWithoutDriver() {
-        runner.run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(TsdbClient.class));
+        runner.run(context -> assertThat(context).hasNotFailed()
+                .doesNotHaveBean(TsdbClient.class).doesNotHaveBean(TsdbTemplate.class));
+    }
+
+    private static TsdbClient fakeClient() {
+        return TsdbClients.create(new FakeDriver(),
+                TsdbConfig.builder().driver("fake").url("x").build(), ClientOptions.DEFAULT);
+    }
+
+    @Test
+    void createsTemplateForTheOnlyClient() {
+        configured.run(context -> assertThat(context.getBean(TsdbTemplate.class).client())
+                .isSameAs(context.getBean(TsdbClient.class)));
+        runner.withBean("own", TsdbClient.class, TsdbAutoConfigurationTest::fakeClient)
+                .run(context -> assertThat(context).hasSingleBean(TsdbTemplate.class));
+        runner.withBean("one", TsdbClient.class, TsdbAutoConfigurationTest::fakeClient)
+                .withBean("two", TsdbClient.class, TsdbAutoConfigurationTest::fakeClient)
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(TsdbTemplate.class));
     }
 
     @Test
     void backsOffWhenUserDefinesClient() {
-        TsdbClient own = TsdbClients.create(new FakeDriver(),
-                TsdbConfig.builder().driver("fake").url("x").build(), ClientOptions.DEFAULT);
+        TsdbClient own = fakeClient();
         configured.withBean("own", TsdbClient.class, () -> own)
                 .run(context -> assertThat(context).getBean(TsdbClient.class).isSameAs(own));
     }
 
     @Test
     void usesClientOptionsBean() {
-        configured.withPropertyValues("tsdb.database=factory")
+        configured.withPropertyValues("triones.tsdb.database=factory")
                 .withBean(ClientOptions.class, () -> ClientOptions.DEFAULT.withMaxBatchSize(1)).run(context -> {
             TsdbClient client = context.getBean(TsdbClient.class);
             client.write(List.of(point(0), point(1), point(2)));
@@ -83,10 +110,10 @@ class TsdbAutoConfigurationTest {
 
     @Test
     void reportsConfigurationErrors() {
-        runner.withPropertyValues("tsdb.driver=nope", "tsdb.url=x").run(context ->
+        runner.withPropertyValues("triones.tsdb.driver=nope", "triones.tsdb.url=x").run(context ->
                 assertThat(context).getFailure().rootCause().hasMessageContaining("No tsdb driver").hasMessageContaining("nope"));
-        runner.withPropertyValues("tsdb.driver=fake").run(context ->
-                assertThat(context).getFailure().rootCause().hasMessageContaining("tsdb.url"));
+        runner.withPropertyValues("triones.tsdb.driver=fake").run(context ->
+                assertThat(context).getFailure().rootCause().hasMessageContaining("triones.tsdb.url"));
     }
 
     private static Point point(int second) {

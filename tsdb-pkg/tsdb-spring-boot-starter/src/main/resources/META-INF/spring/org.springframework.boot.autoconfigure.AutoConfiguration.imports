@@ -1,1 +1,2 @@
 com.trionesdev.tsdb.spring.boot.TsdbAutoConfiguration
+com.trionesdev.tsdb.spring.boot.TsdbTemplateAutoConfiguration

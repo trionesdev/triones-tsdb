@@ -54,6 +54,18 @@ class TdengineConnectionTest {
     }
 
     @Test
+    void passesUrlParametersToClient() {
+        try (TsdbClient client = TsdbClients.create(TsdbConfig.builder().driver("tdengine")
+                .url("127.0.0.1:1?string.length=64&useSSL=true&messageWaitTimeout=7000").build())) {
+            HikariDataSource pool = (HikariDataSource) client.unwrap(DataSource.class);
+            assertEquals("jdbc:TAOS-WS://127.0.0.1:1/", pool.getJdbcUrl());
+            assertEquals("true", pool.getDataSourceProperties().get("useSSL"));
+            assertEquals("7000", pool.getDataSourceProperties().get("messageWaitTimeout"));
+            assertFalse(pool.getDataSourceProperties().containsKey("string.length"));
+        }
+    }
+
+    @Test
     void unreachableServerIsRetryable() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {

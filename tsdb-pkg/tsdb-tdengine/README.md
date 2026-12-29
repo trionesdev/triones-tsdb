@@ -39,10 +39,14 @@ client.schema().createTable("factory", new TableSchema("sensor",
 
 所有数据库共用一个连接池，上限为 `maxPoolSize`；只有指定了数据库的原生语句，才会为该数据库另建同样大小的池。池满时最多等待 `connectTimeout`。
 
+专有属性也可以写在 URL 中，如 `127.0.0.1:6041?string.length=128&useSSL=true`：
+
 | 专有属性 | 默认值 | 说明 |
 |---|---|---|
 | `time.column` | `ts` | 主键时间列的实际名称，区分大小写；在接口中始终叫 `time` |
 | `string.length` | `255` | 建表时字符串字段和标签的最大字符数 |
+
+其他属性会原样传给官方 JDBC 客户端，如 `useSSL`、`enableCompression`、`timezone`，可用的参数见 TDengine 官方文档。它们会覆盖本驱动的默认设置，请不要开启 `enableAutoReconnect`：重连和重试已由连接池和 core 负责。
 
 `string.length` 只影响之后新建的表。TDengine 限制一个表的标签总长不超过 16KB，而每个字符占 4 字节，标签较多时应调小。
 

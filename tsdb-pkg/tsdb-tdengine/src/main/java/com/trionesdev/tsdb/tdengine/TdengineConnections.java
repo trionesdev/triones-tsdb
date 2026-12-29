@@ -73,6 +73,12 @@ final class TdengineConnections implements ConnectionSource {
                 String.valueOf(config.getRequestTimeout().toMillis()));
         // 重连由连接池负责，重试由 core 负责
         hikari.addDataSourceProperty(TSDBDriver.PROPERTY_KEY_ENABLE_AUTO_RECONNECT, "false");
+        // 其余属性原样交给官方客户端，可覆盖以上默认值
+        config.getProperties().forEach((name, value) -> {
+            if (!DriverProvider.OWN_PROPERTIES.contains(name)) {
+                hikari.addDataSourceProperty(name, value);
+            }
+        });
         hikari.setMaximumPoolSize(config.getMaxPoolSize());
         hikari.setMinimumIdle(0);
         hikari.setConnectionTimeout(config.getConnectTimeout().toMillis());
