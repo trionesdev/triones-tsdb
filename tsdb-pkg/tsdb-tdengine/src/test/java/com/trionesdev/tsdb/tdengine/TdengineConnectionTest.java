@@ -9,6 +9,7 @@ import com.trionesdev.tsdb.api.exception.TsdbException;
 import com.trionesdev.tsdb.core.ClientOptions;
 import com.trionesdev.tsdb.core.RetryPolicy;
 import com.trionesdev.tsdb.core.TsdbClients;
+import com.zaxxer.hikari.HikariDataSource;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
@@ -24,6 +25,7 @@ import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import javax.sql.DataSource;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -40,6 +42,14 @@ class TdengineConnectionTest {
                         .connectTimeout(Duration.ofSeconds(2)).build(),
                 ClientOptions.DEFAULT.withRetryPolicy(RetryPolicy.NONE))) {
             return assertThrows(TsdbException.class, () -> client.nativeQuery("SHOW DATABASES"));
+        }
+    }
+
+    @Test
+    void appliesMaxPoolSize() {
+        try (TsdbClient client = TsdbClients.create(TsdbConfig.builder().driver("tdengine")
+                .url("127.0.0.1:1").maxPoolSize(3).build())) {
+            assertEquals(3, ((HikariDataSource) client.unwrap(DataSource.class)).getMaximumPoolSize());
         }
     }
 

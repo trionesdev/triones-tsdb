@@ -97,4 +97,12 @@ class ModelTest {
                 .token("s3cret").property("key", "s3cret").build().toString();
         assertFalse(text.contains("s3cret"));
     }
+
+    @Test
+    void validatesPoolSize() {
+        TsdbConfig.Builder builder = TsdbConfig.builder().driver("x").url("x");
+        assertEquals(8, builder.build().getMaxPoolSize());
+        assertEquals(20, builder.maxPoolSize(20).build().getMaxPoolSize());
+        assertThrows(IllegalArgumentException.class, () -> builder.maxPoolSize(0).build());
+    }
 }

@@ -45,7 +45,6 @@ final class Driver implements TsdbDriver {
     private static final long CLIENT_RETRY_INTERVAL_MS = 100;
 
     private final TsdbConfig config;
-    private final int poolSize;
     private final boolean clusterDiscovery;
     private final Map<String, ITableSessionPool> pools = new ConcurrentHashMap<>();
     private final SchemaOperations schema = new Schema();
@@ -53,8 +52,6 @@ final class Driver implements TsdbDriver {
 
     Driver(TsdbConfig config) {
         this.config = config;
-        this.poolSize = Integer.parseInt(
-                config.getProperties().getOrDefault(DriverProvider.SESSION_POOL_SIZE, "8"));
         this.clusterDiscovery = Boolean.parseBoolean(
                 config.getProperties().get(DriverProvider.CLUSTER_DISCOVERY));
     }
@@ -168,7 +165,7 @@ final class Driver implements TsdbDriver {
     private ITableSessionPool createPool(String database) {
         TableSessionPoolBuilder builder = new TableSessionPoolBuilder()
                 .nodeUrls(Arrays.stream(config.getUrl().split(",")).map(String::strip).toList())
-                .maxSize(poolSize)
+                .maxSize(config.getMaxPoolSize())
                 .zoneId(ZoneOffset.UTC)
                 .connectionTimeoutInMs(Math.toIntExact(config.getConnectTimeout().toMillis()))
                 .queryTimeoutInMs(config.getRequestTimeout().toMillis())

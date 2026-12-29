@@ -61,6 +61,10 @@ for (Row row : rows) {
 }
 ```
 
+### 连接池
+
+连接池已内置在驱动中，操作时自动借还连接，不需要另外创建。`TsdbClient` 相当于 JDBC 的 `DataSource`，不要为每次请求创建新实例。每个池的最大连接数用 `TsdbConfig` 的 `maxPoolSize` 设置，默认 8；池的划分方式见各驱动的 README。
+
 ### 指定驱动
 
 `driver` 可以是驱动名称，也可以是驱动入口类的完整类名，不需要 `Class.forName`：

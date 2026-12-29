@@ -20,13 +20,10 @@ final class TdengineConnections implements ConnectionSource {
     private static final String NO_DATABASE = "";
 
     private final TsdbConfig config;
-    private final int poolSize;
     private final Map<String, HikariDataSource> pools = new ConcurrentHashMap<>();
 
     TdengineConnections(TsdbConfig config) {
         this.config = config;
-        this.poolSize = Integer.parseInt(
-                config.getProperties().getOrDefault(DriverProvider.CONNECTION_POOL_SIZE, "8"));
     }
 
     @Override
@@ -76,7 +73,7 @@ final class TdengineConnections implements ConnectionSource {
                 String.valueOf(config.getRequestTimeout().toMillis()));
         // 重连由连接池负责，重试由 core 负责
         hikari.addDataSourceProperty(TSDBDriver.PROPERTY_KEY_ENABLE_AUTO_RECONNECT, "false");
-        hikari.setMaximumPoolSize(poolSize);
+        hikari.setMaximumPoolSize(config.getMaxPoolSize());
         hikari.setMinimumIdle(0);
         hikari.setConnectionTimeout(config.getConnectTimeout().toMillis());
         hikari.setConnectionTestQuery("SELECT 1");

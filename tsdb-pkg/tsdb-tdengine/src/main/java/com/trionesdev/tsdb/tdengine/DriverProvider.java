@@ -12,14 +12,12 @@ import com.trionesdev.tsdb.spi.TsdbDriverProvider;
  *
  * <p>支持的专有属性：
  * <ul>
- *   <li>{@value #CONNECTION_POOL_SIZE}：最大连接数，默认 8。</li>
  *   <li>{@value #TIME_COLUMN}：主键时间列的实际名称，默认 ts。</li>
  *   <li>{@value #STRING_LENGTH}：建表时字符串列和标签的最大字符数，默认 255。</li>
  * </ul>
  */
 public final class DriverProvider implements TsdbDriverProvider {
     public static final String NAME = "tdengine";
-    public static final String CONNECTION_POOL_SIZE = "connection.pool.size";
     public static final String TIME_COLUMN = "time.column";
     public static final String STRING_LENGTH = "string.length";
 

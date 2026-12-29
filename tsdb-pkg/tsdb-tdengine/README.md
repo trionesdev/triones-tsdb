@@ -37,9 +37,10 @@ client.schema().createTable("factory", new TableSchema("sensor",
 
 `url` 为 taosAdapter 的 `host:port`，默认端口 6041，不是原生连接的 6030。用用户名和密码认证，或设置 `token`。
 
+所有数据库共用一个连接池，上限为 `maxPoolSize`；只有指定了数据库的原生语句，才会为该数据库另建同样大小的池。池满时最多等待 `connectTimeout`。
+
 | 专有属性 | 默认值 | 说明 |
 |---|---|---|
-| `connection.pool.size` | `8` | 每个连接池的最大连接数 |
 | `time.column` | `ts` | 主键时间列的实际名称，区分大小写；在接口中始终叫 `time` |
 | `string.length` | `255` | 建表时字符串字段和标签的最大字符数 |
 

@@ -19,7 +19,7 @@ TsdbClient client = TsdbClients.create(TsdbConfig.builder()
         .username(System.getenv("IOTDB_USERNAME"))
         .password(System.getenv("IOTDB_PASSWORD"))
         .database("factory")
-        .property("session.pool.size", "16")
+        .maxPoolSize(16)
         .build());
 client.schema().createDatabase("factory");
 ```
@@ -30,9 +30,10 @@ client.schema().createDatabase("factory");
 
 `url` 为 `host:port`，多个节点用逗号分隔。用用户名和密码认证，不支持 `token`。
 
+每个数据库使用一个会话池，`maxPoolSize` 是每个池的上限。访问的数据库很多时，总会话数最多约为“数据库数 × `maxPoolSize`”，应相应调小。池满时最多等待 `requestTimeout`。
+
 | 专有属性 | 默认值 | 说明 |
 |---|---|---|
-| `session.pool.size` | `8` | 每个数据库的最大会话数 |
 | `cluster.discovery` | `false` | 是否改用服务端上报的节点地址 |
 
 `cluster.discovery` 开启后可自动发现节点，并把写入直接发往数据所在节点，但上报的地址必须能从客户端直接访问。经公网、NAT 或 Docker 访问时通常不满足，会导致断线后无法重连，应保持关闭。

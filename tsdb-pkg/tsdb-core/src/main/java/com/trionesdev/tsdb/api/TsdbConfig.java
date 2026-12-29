@@ -15,6 +15,7 @@ public final class TsdbConfig {
     private final String database;
     private final Duration connectTimeout;
     private final Duration requestTimeout;
+    private final int maxPoolSize;
     private final Map<String, String> properties;
 
     private TsdbConfig(Builder builder) {
@@ -26,6 +27,10 @@ public final class TsdbConfig {
         this.database = builder.database;
         this.connectTimeout = requirePositive(builder.connectTimeout, "connectTimeout");
         this.requestTimeout = requirePositive(builder.requestTimeout, "requestTimeout");
+        if (builder.maxPoolSize < 1) {
+            throw new IllegalArgumentException("maxPoolSize must be positive");
+        }
+        this.maxPoolSize = builder.maxPoolSize;
         this.properties = Map.copyOf(builder.properties);
     }
 
@@ -74,6 +79,11 @@ public final class TsdbConfig {
         return requestTimeout;
     }
 
+    /** 每个连接池的最大连接数，默认 8。一个客户端可能有多个池，如何划分取决于驱动。 */
+    public int getMaxPoolSize() {
+        return maxPoolSize;
+    }
+
     public Map<String, String> getProperties() {
         return properties;
     }
@@ -95,6 +105,7 @@ public final class TsdbConfig {
         private String database;
         private Duration connectTimeout = Duration.ofSeconds(10);
         private Duration requestTimeout = Duration.ofSeconds(30);
+        private int maxPoolSize = 8;
 
         private Builder() {
         }
@@ -136,6 +147,12 @@ public final class TsdbConfig {
 
         public Builder requestTimeout(Duration requestTimeout) {
             this.requestTimeout = requestTimeout;
+            return this;
+        }
+
+        /** 每个连接池的最大连接数，见 {@link TsdbConfig#getMaxPoolSize()}。 */
+        public Builder maxPoolSize(int maxPoolSize) {
+            this.maxPoolSize = maxPoolSize;
             return this;
         }
 
