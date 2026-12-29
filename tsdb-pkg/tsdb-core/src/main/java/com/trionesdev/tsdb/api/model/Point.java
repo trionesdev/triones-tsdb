@@ -83,12 +83,22 @@ public record Point(String table, Map<String, String> tags, Map<String, Object> 
             return this;
         }
 
-        /** 添加字段；值为 null 表示该时刻没有此字段，会被忽略。 */
+        /** 添加字段，类型由值的 Java 类型决定；值为 null 表示该时刻没有此字段，会被忽略。 */
         public Builder field(String name, Object value) {
             if (value != null) {
                 fields.put(name, value);
             }
             return this;
+        }
+
+        /**
+         * 添加字段，并把值转换为指定的类型，规则见 {@link DataType#convert}；值为 null 时忽略。
+         *
+         * @throws IllegalArgumentException 值不能转换为该类型
+         */
+        public Builder field(String name, Object value, DataType type) {
+            Objects.requireNonNull(type, "type");
+            return field(name, value == null ? null : type.convert(name, value));
         }
 
         public Builder timestamp(Instant timestamp) {

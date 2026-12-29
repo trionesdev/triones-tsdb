@@ -171,7 +171,7 @@ public abstract class TsdbContract {
         String text = "it's \"中文\" \\ ; -- \n end";
         String tag = supportsLineBreaksInTags() ? text : text.replace("\n", "");
         write(Point.builder("types").tag("device", tag).timestamp(T0.plusMillis(123))
-                .field("b", true).field("i", 42).field("l", Long.MAX_VALUE).field("f", 1.5f)
+                .field("b", true).field("i", "42", DataType.INT32).field("l", Long.MAX_VALUE).field("f", 1.5f)
                 .field("d", Math.PI).field("s", text).build());
         QueryResult result = client.query(query("types").selectTag("device")
                 .select("b", "i", "l", "f", "d", "s").where(TagFilter.eq("device", tag)).build());

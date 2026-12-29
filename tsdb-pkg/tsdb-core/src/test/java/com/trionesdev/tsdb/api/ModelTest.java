@@ -1,5 +1,6 @@
 package com.trionesdev.tsdb.api;
 
+import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.query.Column;
@@ -52,6 +53,47 @@ class ModelTest {
         assertThrows(IllegalArgumentException.class, () -> point().field("Time", 1).build());
         assertThrows(IllegalArgumentException.class, () -> point().tag("id", "x").field("ID", 1).build());
         assertThrows(IllegalArgumentException.class, () -> point().tag("id", null).field("a", 1).build());
+    }
+
+    @Test
+    void fieldConvertsToTheGivenType() {
+        assertEquals(21.0, typed(21, DataType.DOUBLE));
+        assertEquals(21.5, typed(new BigDecimal("21.5"), DataType.DOUBLE));
+        assertEquals(21.5, typed("21.5", DataType.DOUBLE));
+        assertEquals(1.5f, typed(1.5, DataType.FLOAT));
+        assertEquals(7, typed(7L, DataType.INT32));
+        assertEquals(7, typed(7.0, DataType.INT32));
+        assertEquals(7L, typed((short) 7, DataType.INT64));
+        assertEquals(Long.MAX_VALUE, typed(BigInteger.valueOf(Long.MAX_VALUE), DataType.INT64));
+        assertEquals(Long.MIN_VALUE, typed(String.valueOf(Long.MIN_VALUE), DataType.INT64));
+        assertEquals(true, typed("TRUE", DataType.BOOLEAN));
+        assertEquals(false, typed(false, DataType.BOOLEAN));
+        assertEquals("42", typed(42, DataType.STRING));
+        assertEquals("true", typed(true, DataType.STRING));
+        assertEquals(Map.of("a", 1), point().field("a", 1).field("b", null, DataType.DOUBLE).build().fields());
+    }
+
+    @Test
+    void fieldRejectsValuesThatDoNotFitTheGivenType() {
+        assertNotConvertible(DataType.INT32, 1.5, 1L << 31, "x", "", true, Double.NaN, new BigDecimal("1e999999999"));
+        assertNotConvertible(DataType.INT64, 0x1p63, "9223372036854775808");
+        assertNotConvertible(DataType.FLOAT, 1e300, "NaN", Float.NaN);
+        assertNotConvertible(DataType.DOUBLE, new BigDecimal("1e400"), Double.POSITIVE_INFINITY, false, T0);
+        assertNotConvertible(DataType.BOOLEAN, 1, "yes");
+        assertNotConvertible(DataType.STRING, T0);
+        assertThrows(NullPointerException.class, () -> point().field("a", 1, null));
+    }
+
+    private static Object typed(Object value, DataType type) {
+        return point().field("a", value, type).build().fields().get("a");
+    }
+
+    private static void assertNotConvertible(DataType type, Object... values) {
+        for (Object value : values) {
+            String message = assertThrows(IllegalArgumentException.class, () -> point().field("a", value, type),
+                    () -> value + " to " + type).getMessage();
+            assertTrue(message.startsWith("Field 'a'"), message);
+        }
     }
 
     @Test
