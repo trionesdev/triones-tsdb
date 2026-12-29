@@ -6,6 +6,7 @@ import com.trionesdev.tsdb.api.query.Column;
 import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.Fill;
+import com.trionesdev.tsdb.api.query.Filter;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Selection;
 import com.trionesdev.tsdb.api.query.FieldFilter;
@@ -136,6 +137,36 @@ class ModelTest {
         assertTrue(maps.get(1).containsKey("v"));
         assertNull(maps.get(1).get("v"));
         assertEquals(List.of(), QueryResult.empty().toMaps());
+    }
+
+    @Test
+    void whereMixesFiltersAndSkipsDisabledOnes() {
+        TsQuery query = query().select("v").where(TagFilter.eq("device", "a"), FieldFilter.gt("v", 1),
+                TagFilter.in(true, "region", List.of("x", "y")), FieldFilter.le(true, "v", 5)).build();
+        assertEquals(List.of(TagFilter.eq("device", "a"), TagFilter.in("region", List.of("x", "y"))), query.filters());
+        assertEquals(List.of(FieldFilter.gt("v", 1), FieldFilter.le("v", 5)), query.fieldFilters());
+
+        // 不生效的条件不检查值
+        TsQuery unfiltered = query().select("v").where(TagFilter.eq(false, "t", null), TagFilter.ne(false, "t", null),
+                TagFilter.in(false, "t", null), FieldFilter.eq(false, "f", null), FieldFilter.ne(false, "f", null),
+                FieldFilter.gt(false, "f", null), FieldFilter.ge(false, "f", null), FieldFilter.lt(false, "f", null),
+                FieldFilter.le(false, "f", null), FieldFilter.in(false, "f", null)).build();
+        assertEquals(query().select("v").build(), unfiltered);
+
+        // 生效的条件照常检查
+        assertThrows(IllegalArgumentException.class, () -> TagFilter.in(true, "t", List.of()));
+        assertThrows(IllegalArgumentException.class, () -> FieldFilter.eq(true, "f", null));
+        assertThrows(NullPointerException.class, () -> query().where((Filter) null));
+    }
+
+    @Test
+    void enabledFiltersKeepTheirOperator() {
+        assertEquals(List.of(TagFilter.eq("t", "a"), TagFilter.ne("t", "a"), FieldFilter.eq("f", 1),
+                        FieldFilter.ne("f", 1), FieldFilter.gt("f", 1), FieldFilter.ge("f", 1),
+                        FieldFilter.lt("f", 1), FieldFilter.in("f", List.of(1))),
+                List.of(TagFilter.eq(true, "t", "a"), TagFilter.ne(true, "t", "a"), FieldFilter.eq(true, "f", 1),
+                        FieldFilter.ne(true, "f", 1), FieldFilter.gt(true, "f", 1), FieldFilter.ge(true, "f", 1),
+                        FieldFilter.lt(true, "f", 1), FieldFilter.in(true, "f", List.of(1))));
     }
 
     @Test

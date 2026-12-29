@@ -126,14 +126,18 @@ public record TsQuery(String database, String table, TimeRange range, List<TagFi
             return range(new TimeRange(start, end));
         }
 
-        public Builder where(TagFilter... conditions) {
-            filters.addAll(List.of(conditions));
-            return this;
-        }
-
-        /** 在聚合之前过滤原始数据。 */
-        public Builder where(FieldFilter... conditions) {
-            fieldFilters.addAll(List.of(conditions));
+        /**
+         * 添加过滤条件，标签和字段条件可以混合传入，与已有的条件之间都是 AND。字段条件在聚合之前过滤原始数据。
+         * 不生效的条件被忽略；没有任何生效的条件时，查询时间范围内的全部数据。
+         */
+        public Builder where(Filter... conditions) {
+            for (Filter condition : List.of(conditions)) {
+                if (condition instanceof TagFilter filter) {
+                    filters.add(filter);
+                } else if (condition instanceof FieldFilter filter) {
+                    fieldFilters.add(filter);
+                }
+            }
             return this;
         }
 

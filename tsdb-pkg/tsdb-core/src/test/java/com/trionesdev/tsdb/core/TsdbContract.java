@@ -240,7 +240,8 @@ public abstract class TsdbContract {
         assertEquals(List.of(-1.5, 2.0), matching("field_double", FieldFilter.le("v", 2)));
         assertEquals(List.of(2.0), matching("field_double", FieldFilter.gt("v", -1.5), FieldFilter.lt("v", 3.5)));
         assertEquals(List.of(2.0), values(client.query(query("field_double").select("v")
-                .where(TagFilter.eq("device", "a")).where(FieldFilter.gt("v", 0)).build())).stream()
+                .where(TagFilter.eq("device", "a"), FieldFilter.gt("v", 0), TagFilter.eq(false, "device", null))
+                        .build())).stream()
                 .map(row -> row.get(1)).toList());
 
         table("field_float", DataType.FLOAT);

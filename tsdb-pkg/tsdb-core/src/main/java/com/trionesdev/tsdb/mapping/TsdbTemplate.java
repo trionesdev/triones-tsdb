@@ -4,7 +4,7 @@ import com.trionesdev.tsdb.api.TsdbClient;
 import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteResult;
-import com.trionesdev.tsdb.api.query.TagFilter;
+import com.trionesdev.tsdb.api.query.Filter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
@@ -142,7 +142,7 @@ public class TsdbTemplate {
     }
 
     /** 查询时间范围内的全部实体，按时间升序。结果全部载入内存，数据量大时请用 {@link #selectFrom} 加 limit。 */
-    public <T> List<T> find(Class<T> entityType, TimeRange range, TagFilter... filters) {
+    public <T> List<T> find(Class<T> entityType, TimeRange range, Filter... filters) {
         return query(selectFrom(entityType).range(range).where(filters).build(), entityType);
     }
 

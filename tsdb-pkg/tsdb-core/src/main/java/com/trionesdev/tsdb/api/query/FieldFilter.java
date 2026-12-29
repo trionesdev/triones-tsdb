@@ -15,7 +15,7 @@ import java.util.Objects;
  * @param values 除 IN 外只有一个值，类型见 {@link DataType}（Byte、Short 自动转为 Integer）。
  *               比较大小只支持数值，因为字符串的排序规则因数据库而异
  */
-public record FieldFilter(String field, Operator operator, List<Object> values) {
+public record FieldFilter(String field, Operator operator, List<Object> values) implements Filter {
     public enum Operator {
         EQ, NE, GT, GE, LT, LE, IN;
 
@@ -51,8 +51,18 @@ public record FieldFilter(String field, Operator operator, List<Object> values) 
         return of(field, Operator.EQ, value);
     }
 
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter eq(boolean condition, String field, Object value) {
+        return condition ? eq(field, value) : DisabledFilter.INSTANCE;
+    }
+
     public static FieldFilter ne(String field, Object value) {
         return of(field, Operator.NE, value);
+    }
+
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter ne(boolean condition, String field, Object value) {
+        return condition ? ne(field, value) : DisabledFilter.INSTANCE;
     }
 
     /** 大于。 */
@@ -60,9 +70,19 @@ public record FieldFilter(String field, Operator operator, List<Object> values) 
         return of(field, Operator.GT, value);
     }
 
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter gt(boolean condition, String field, Number value) {
+        return condition ? gt(field, value) : DisabledFilter.INSTANCE;
+    }
+
     /** 大于等于。 */
     public static FieldFilter ge(String field, Number value) {
         return of(field, Operator.GE, value);
+    }
+
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter ge(boolean condition, String field, Number value) {
+        return condition ? ge(field, value) : DisabledFilter.INSTANCE;
     }
 
     /** 小于。 */
@@ -70,12 +90,27 @@ public record FieldFilter(String field, Operator operator, List<Object> values) 
         return of(field, Operator.LT, value);
     }
 
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter lt(boolean condition, String field, Number value) {
+        return condition ? lt(field, value) : DisabledFilter.INSTANCE;
+    }
+
     /** 小于等于。 */
     public static FieldFilter le(String field, Number value) {
         return of(field, Operator.LE, value);
     }
 
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter le(boolean condition, String field, Number value) {
+        return condition ? le(field, value) : DisabledFilter.INSTANCE;
+    }
+
     public static FieldFilter in(String field, List<?> values) {
         return new FieldFilter(field, Operator.IN, Collections.unmodifiableList(values));
+    }
+
+    /** condition 为 false 时该条件不生效。 */
+    public static Filter in(boolean condition, String field, List<?> values) {
+        return condition ? in(field, values) : DisabledFilter.INSTANCE;
     }
 }

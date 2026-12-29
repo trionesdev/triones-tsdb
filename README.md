@@ -135,8 +135,8 @@ TsQuery query = TsQuery.from("sensor")                  // 其他数据库：TsQ
         .range(TimeRange.last(Duration.ofHours(1)))     // 必填，也可以用 range(start, end)
         .selectTag("device")                            // 需要输出的标签
         .select("temperature", "online")                // 需要输出的字段，至少一个
-        .where(TagFilter.in("device", List.of("d1", "d2")))
-        .where(FieldFilter.gt("temperature", 30))
+        .where(TagFilter.in("device", List.of("d1", "d2")),
+                FieldFilter.gt("temperature", 30))      // 可以混合传入多个条件
         .orderByTime(Order.DESC)                        // 默认升序
         .limit(100)
         .offset(200)                                    // 须同时设置 limit
@@ -149,7 +149,26 @@ QueryResult rows = client.query(query);
 | 标签 `TagFilter` | `eq`、`ne`、`in` |
 | 字段 `FieldFilter` | `eq`、`ne`、`in`，数值字段还有 `gt`、`ge`、`lt`、`le` |
 
-多个条件之间为 AND。`FieldFilter` 不检查字段的实际类型，整数字段须使用其范围内的整数：IoTDB 对整数字段与小数比较会报错，与超出 `INT32` 范围的整数比较则可能返回错误的结果。使用 `TsQueryWrapper` 时会自动检查。
+条件之间都为 AND，可以在一个 `where` 中传入多个，也可以多次调用 `where`。
+
+每个方法的第一个参数都可以传入是否生效，为 `false` 时忽略该条件，适合参数可选的查询：
+
+```java
+String region = null;                                   // 来自请求参数
+Double lowest = 30.0;
+TsQuery optional = TsQuery.from("sensor")
+        .range(TimeRange.last(Duration.ofHours(1)))
+        .select("temperature")
+        .where(TagFilter.eq(region != null, "region", region),
+                FieldFilter.ge(lowest != null, "temperature", lowest))
+        .build();
+```
+
+- 不生效的条件不检查值，可以为 null。所有条件都不生效时，会查询时间范围内的全部数据。
+- 生效的条件值为 null 时报错，不会自动忽略。
+- 删除数据时不能使用这种写法（编译报错），以免漏掉条件而误删全部数据。
+
+`FieldFilter` 不检查字段的实际类型，整数字段须使用其范围内的整数：IoTDB 对整数字段与小数比较会报错，与超出 `INT32` 范围的整数比较则可能返回错误的结果。使用 `TsQueryWrapper` 时会自动检查。
 
 ### 聚合和时间窗口
 
@@ -285,7 +304,7 @@ public class SensorService {
 |---|---|
 | `createTable(实体类)` / `createTable(数据库, 实体类)` | 按实体建表，前者要求 `@TsTable` 指定了数据库 |
 | `save(实体)` / `saveAll(集合)` | 写入，返回 `WriteResult` |
-| `find(实体类, 时间范围, 标签条件...)` | 查询整个实体，按时间升序 |
+| `find(实体类, 时间范围, 条件...)` | 查询整个实体，按时间升序，条件可以是 `TagFilter` 和 `FieldFilter` |
 | `list(wrapper)` / `list(wrapper, 结果类)` | 用 `TsQueryWrapper` 查询，聚合结果须指定结果类 |
 | `listMaps(wrapper)` | 同上，返回 `Map` |
 | `query(query, 结果类)` / `queryMaps(query)` | 用 `TsQuery` 查询 |
