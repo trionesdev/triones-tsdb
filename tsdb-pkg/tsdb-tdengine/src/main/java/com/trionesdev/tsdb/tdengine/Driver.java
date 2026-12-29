@@ -6,6 +6,8 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.TsQuery;
@@ -29,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 final class Driver implements TsdbDriver {
     private static final Set<Capability> CAPABILITIES = Set.of(
@@ -36,6 +39,9 @@ final class Driver implements TsdbDriver {
             Capability.DELETE, Capability.DELETE_BY_TAG, Capability.TABLE_DDL, Capability.SCHEMA_REQUIRED);
     private static final Set<String> QUERY_KEYWORDS =
             Set.of("SELECT", "SHOW", "DESC", "DESCRIBE", "EXPLAIN", "(");
+
+    private static final Pattern DATABASE_STATEMENT =
+            Pattern.compile("(CREATE|DROP|ALTER)\\s+DATABASE\\b.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     private final ConnectionSource connections;
     private final TdengineSql sql;
@@ -90,15 +96,20 @@ final class Driver implements TsdbDriver {
     public QueryResult query(TsQuery query) {
         Table table = read(null, sql.query(query, timePrecision(query.database())));
         // SQL 中的名称已转为小写，结果使用查询中的写法
-        List<String> columns = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         if (query.window() != null || !query.isAggregated()) {
-            columns.add(Point.TIME);
+            names.add(Point.TIME);
         }
-        int firstTag = columns.size();
-        columns.addAll(query.selectTags());
-        columns.addAll(query.groupByTags());
-        int afterTags = columns.size();
-        query.selections().forEach(selection -> columns.add(selection.alias()));
+        int firstTag = names.size();
+        names.addAll(query.selectTags());
+        names.addAll(query.groupByTags());
+        int afterTags = names.size();
+        query.selections().forEach(selection -> names.add(selection.alias()));
+        List<Column> columns = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
+            boolean tag = i >= firstTag && i < afterTags;
+            columns.add(new Column(names.get(i), tag ? ColumnType.STRING : table.columns().get(i).type()));
+        }
         // 其他程序创建的表可能有非字符串标签，而接口约定标签都是字符串
         for (List<Object> row : table.rows()) {
             for (int i = firstTag; i < afterTags; i++) {
@@ -122,7 +133,8 @@ final class Driver implements TsdbDriver {
             precisions.clear();
         }
         if (!QUERY_KEYWORDS.contains(keyword)) {
-            execute(database, text);
+            // 库不存在时无法建立以它为当前数据库的连接，因此建库、删库不指定当前数据库
+            execute(DATABASE_STATEMENT.matcher(trimmed).matches() ? null : database, text);
             return QueryResult.empty();
         }
         Table table = read(database, text);
@@ -156,9 +168,9 @@ final class Driver implements TsdbDriver {
         return withStatement(database, statement -> {
             try (ResultSet data = statement.executeQuery(text)) {
                 ResultSetMetaData meta = data.getMetaData();
-                List<String> columns = new ArrayList<>();
+                List<Column> columns = new ArrayList<>();
                 for (int i = 1; i <= meta.getColumnCount(); i++) {
-                    columns.add(meta.getColumnLabel(i));
+                    columns.add(new Column(meta.getColumnLabel(i), columnType(meta.getColumnTypeName(i))));
                 }
                 List<List<Object>> rows = new ArrayList<>();
                 while (data.next()) {
@@ -171,6 +183,20 @@ final class Driver implements TsdbDriver {
                 return new Table(columns, rows);
             }
         });
+    }
+
+    /** 与 {@link #value} 返回的 Java 类型对应。 */
+    private static ColumnType columnType(String type) {
+        return switch (type) {
+            case "BOOL" -> ColumnType.BOOLEAN;
+            case "TINYINT", "SMALLINT", "INT", "TINYINT UNSIGNED", "SMALLINT UNSIGNED" -> ColumnType.INT32;
+            case "BIGINT", "INT UNSIGNED" -> ColumnType.INT64;
+            case "FLOAT" -> ColumnType.FLOAT;
+            case "DOUBLE" -> ColumnType.DOUBLE;
+            case "TIMESTAMP" -> ColumnType.TIMESTAMP;
+            case "NCHAR", "VARCHAR", "BINARY" -> ColumnType.STRING;
+            default -> ColumnType.UNKNOWN;
+        };
     }
 
     private static Object value(Object value) {
@@ -195,7 +221,7 @@ final class Driver implements TsdbDriver {
         T run(Statement statement) throws SQLException;
     }
 
-    private record Table(List<String> columns, List<List<Object>> rows) {
+    private record Table(List<Column> columns, List<List<Object>> rows) {
     }
 
     private final class Schema implements SchemaOperations {

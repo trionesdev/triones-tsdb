@@ -5,6 +5,7 @@ import com.trionesdev.tsdb.api.model.Point;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,6 +21,13 @@ public final class Row {
 
     public List<Object> values() {
         return values;
+    }
+
+    /** 列名到值的映射，按列的顺序排列，不可修改；重名列只含第一个。值可能为 null。 */
+    public Map<String, Object> toMap() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        index.forEach((name, position) -> result.put(name, values.get(position)));
+        return Collections.unmodifiableMap(result);
     }
 
     /** @throws IllegalArgumentException 列不存在 */

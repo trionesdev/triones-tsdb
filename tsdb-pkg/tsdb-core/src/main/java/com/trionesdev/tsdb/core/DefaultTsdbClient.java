@@ -162,8 +162,8 @@ final class DefaultTsdbClient implements TsdbClient {
      */
     private Optional<TimeRange> alignRange(String database, TimeRange range) {
         TimePrecision precision = withRetry(() -> driver.timePrecision(database));
-        Instant start = precision.ceil(range.start());
-        Instant end = precision.ceil(range.end());
+        Instant start = precision.ceil(precision.clamp(range.start()));
+        Instant end = precision.ceil(precision.clamp(range.end()));
         return start.isBefore(end) ? Optional.of(new TimeRange(start, end)) : Optional.empty();
     }
 

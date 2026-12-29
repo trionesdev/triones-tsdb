@@ -228,12 +228,12 @@ class TsQueryWrapperTest {
             }
         }, TsdbConfig.builder().driver("fake").url("x").database("main").build(), ClientOptions.DEFAULT));
 
-        result[0] = new QueryResult(List.of("time", "device", "total"), List.of(List.of(T0, "d1", 5L)));
+        result[0] = QueryResult.of(List.of("time", "device", "total"), List.of(List.of(T0, "d1", 5L)));
         assertEquals(List.of(new Meter(T0, "d1", 5L)), template.list(
                 new TsQueryWrapper<>(Meter.class).range(RANGE).eq(Meter::device, "d1")));
         assertEquals("main", queries.get(0).database());
 
-        result[0] = new QueryResult(List.of("time", "device_id", "avg_temp"), List.of(List.of(T0, "d1", 1.5)));
+        result[0] = QueryResult.of(List.of("time", "device_id", "avg_temp"), List.of(List.of(T0, "d1", 1.5)));
         TsQueryWrapper<Sensor> average = wrapper().avg(Sensor::getTemperature, Average::avgTemp)
                 .groupBy(Sensor::getDeviceId).window(Duration.ofHours(1));
         assertEquals(List.of(new Average(T0, "d1", 1.5, null)), template.list(average, Average.class));

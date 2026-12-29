@@ -82,4 +82,20 @@ class IotdbTranslationTest {
         assertEquals("sensor", batches.get(0).tablet().getTableName());
         assertEquals(1000, batches.get(0).tablet().getTimestamp(1));
     }
+
+    @Test
+    void usesDatabasePrecision() {
+        TsQuery query = TsQuery.from("db", "sensor").range(T0.plusNanos(1000), T0.plusNanos(2000))
+                .select(Selection.avg("v")).window(Duration.ofMillis(20)).build();
+        assertEquals("SELECT date_bin(20000us, time) AS \"time\", avg(\"v\") AS \"avg_v\" FROM \"db\".\"sensor\""
+                + " WHERE time >= 1000001 AND time < 1000002 GROUP BY 1 ORDER BY 1 ASC",
+                IotdbSql.query(query, TimePrecision.MICROSECONDS));
+        assertEquals("SELECT date_bin(20000000ns, time) AS \"time\", avg(\"v\") AS \"avg_v\" FROM \"db\".\"sensor\""
+                + " WHERE time >= 1000001000 AND time < 1000002000 GROUP BY 1 ORDER BY 1 ASC",
+                IotdbSql.query(query, TimePrecision.NANOSECONDS));
+
+        List<Point> points = List.of(Point.builder("sensor").field("v", 1).timestamp(T0.plusNanos(1000)).build());
+        assertEquals(1_000_001, IotdbTablets.of(points, TimePrecision.MICROSECONDS).get(0).tablet().getTimestamp(0));
+        assertEquals(1_000_001_000, IotdbTablets.of(points, TimePrecision.NANOSECONDS).get(0).tablet().getTimestamp(0));
+    }
 }

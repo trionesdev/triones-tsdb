@@ -108,4 +108,22 @@ class TdengineSqlTest {
     void rejectsBackticksInIdentifiers() {
         assertThrows(IllegalArgumentException.class, () -> TdengineSql.identifier("a` or `b"));
     }
+
+    @Test
+    void usesDatabasePrecision() {
+        TimeRange range = new TimeRange(T0.plusNanos(1000), T0.plusNanos(2000));
+        TsQuery query = TsQuery.from("db", "sensor").range(range).select(Selection.avg("v"))
+                .window(Duration.ofMillis(20)).build();
+        assertEquals("SELECT _wstart AS `time`, AVG(`v`) AS `avg_v` FROM `db`.`sensor`"
+                + " WHERE `ts` >= 1000001 AND `ts` < 1000002 INTERVAL(20000u) ORDER BY `time` ASC",
+                sql.query(query, TimePrecision.MICROSECONDS));
+        assertEquals("SELECT _wstart AS `time`, AVG(`v`) AS `avg_v` FROM `db`.`sensor`"
+                + " WHERE `ts` >= 1000001000 AND `ts` < 1000002000 INTERVAL(20000000b) ORDER BY `time` ASC",
+                sql.query(query, TimePrecision.NANOSECONDS));
+
+        List<Point> points = List.of(Point.builder("sensor").tag("device", "a").field("v", 1)
+                .timestamp(range.start()).build());
+        assertTrue(sql.insert("db", points, TimePrecision.MICROSECONDS).endsWith(" VALUES (1000001, 1)"));
+        assertTrue(sql.insert("db", points, TimePrecision.NANOSECONDS).endsWith(" VALUES (1000001000, 1)"));
+    }
 }

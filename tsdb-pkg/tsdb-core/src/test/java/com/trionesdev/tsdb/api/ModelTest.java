@@ -2,6 +2,8 @@ package com.trionesdev.tsdb.api;
 
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.QueryResult;
@@ -12,6 +14,7 @@ import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -97,11 +100,30 @@ class ModelTest {
 
     @Test
     void rowSupportsNullsAndNumericConversion() {
-        QueryResult result = new QueryResult(List.of("time", "a", "b"), List.of(Arrays.asList(T0, 3, null)));
+        QueryResult result = QueryResult.of(List.of("time", "a", "b"), List.of(Arrays.asList(T0, 3, null)));
         assertEquals(T0, result.rows().get(0).getTime());
         assertEquals(3.0, result.rows().get(0).getDouble("a"));
         assertNull(result.rows().get(0).getLong("b"));
         assertThrows(IllegalArgumentException.class, () -> result.rows().get(0).get("missing"));
+    }
+
+    @Test
+    void columnTypesAreInferredFromValues() {
+        QueryResult result = QueryResult.of(List.of("time", "a", "b", "mixed", "other"), List.of(
+                Arrays.asList(T0, null, null, 1L, BigInteger.ONE), Arrays.asList(T0, 1.5f, null, 1.5, null)));
+        assertEquals(List.of(new Column("time", ColumnType.TIMESTAMP), new Column("a", ColumnType.FLOAT),
+                new Column("b", ColumnType.UNKNOWN), new Column("mixed", ColumnType.UNKNOWN),
+                new Column("other", ColumnType.UNKNOWN)), result.columns());
+    }
+
+    @Test
+    void rowToMapKeepsOrderNullsAndFirstDuplicate() {
+        Map<String, Object> map = QueryResult.of(List.of("z", "a", "z"), List.of(Arrays.asList(1, null, 2)))
+                .rows().get(0).toMap();
+        assertEquals(List.of("z", "a"), List.copyOf(map.keySet()));
+        assertEquals(1, map.get("z"));
+        assertNull(map.get("a"));
+        assertThrows(UnsupportedOperationException.class, () -> map.put("b", 1));
     }
 
     @Test

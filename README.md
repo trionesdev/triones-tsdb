@@ -65,6 +65,17 @@ for (Row row : rows) {
 }
 ```
 
+做通用表格或导出等事先不知道有哪些列时，用 `columns()` 取得各列的名称和类型，用 `toMap()` 把一行转为 `Map`：
+
+```java
+for (Column column : rows.columns()) {
+    System.out.println(column.name() + " " + column.type());
+}
+List<Map<String, Object>> maps = rows.rows().stream().map(Row::toMap).toList();
+```
+
+类型为 `UNKNOWN` 表示数据库没有提供类型，或是接口无法表示的类型。InfluxDB 3 的字段类型由值推断，全为空的列是 `UNKNOWN`。
+
 按字段过滤用 `FieldFilter`，可与 `TagFilter` 组合，条件之间为 AND：
 
 ```java
@@ -144,6 +155,8 @@ TsdbConfig config = TsdbConfig.builder()
 **重复写入**同一时间线、同一时间戳时，只覆盖这次写入的字段。InfluxDB 3 例外：重复写入同一字段时，不保证保留哪个值。
 
 **时间戳**精度高于数据库精度时，该点默认会被拒绝。`Instant.now()` 通常高于毫秒，需要先截断，或把 `ClientOptions` 设为 `PrecisionLoss.TRUNCATE`。
+
+纳秒精度只能表示 1677 至 2262 年：写入超出范围的点会失败，查询范围则自动收缩到这个区间。
 
 **查询**
 - 时间范围为 `[start, end)`，多个过滤条件之间为 AND。

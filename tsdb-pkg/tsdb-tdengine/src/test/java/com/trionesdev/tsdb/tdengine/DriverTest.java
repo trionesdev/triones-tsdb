@@ -20,6 +20,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -112,6 +113,15 @@ class DriverTest {
         assertEquals(1, connections.lost);
     }
 
+    @Test
+    void databaseStatementsDoNotConnectToTheDefaultDatabase() {
+        client.nativeQuery("CREATE DATABASE db PRECISION 'ns'");
+        client.nativeQuery(" drop\n database IF EXISTS db");
+        client.nativeQuery("CREATE TABLE t (ts TIMESTAMP, v INT)");
+        client.nativeQuery("SHOW TABLES");
+        assertEquals(Arrays.asList(null, null, "db", "db"), connections.databases);
+    }
+
     private interface Update {
         void run(String sql) throws SQLException;
     }
@@ -120,10 +130,12 @@ class DriverTest {
     private static final class FakeConnections implements ConnectionSource {
         private final List<String> updates = new ArrayList<>();
         private Update onUpdate = sql -> { };
+        private final List<String> databases = new ArrayList<>();
         private int lost;
 
         @Override
         public Connection get(String database) {
+            databases.add(database);
             return fake(Connection.class, (method, args) -> method.equals("createStatement") ? statement() : null);
         }
 

@@ -3,6 +3,7 @@ package com.trionesdev.tsdb.influxdb3;
 import com.trionesdev.tsdb.api.TsdbClient;
 import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.api.model.DataType;
+import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.schema.TableSchema;
 import com.trionesdev.tsdb.core.TsdbContract;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -19,6 +20,11 @@ class InfluxdbContractIT extends TsdbContract {
     @Override
     protected TsdbConfig.Builder config() {
         return InfluxTestDatabase.config(System.getenv(InfluxTestDatabase.URL));
+    }
+
+    @Override
+    protected TimePrecision precision(TsdbClient client) {
+        return TimePrecision.NANOSECONDS;
     }
 
     @Override

@@ -2,25 +2,25 @@ package com.trionesdev.tsdb.api.query;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /** 已全部载入内存的查询结果。 */
 public final class QueryResult implements Iterable<Row> {
-    private final List<String> columns;
+    private final List<Column> columns;
     private final List<Row> rows;
 
     /**
-     * @param columns 列名；原生查询可能有重名列，此时按名取值返回第一个
+     * @param columns 各列；原生查询可能有重名列，此时按名取值返回第一个
      * @param rows    每行的值，数量须与列数一致，允许 null
      */
-    public QueryResult(List<String> columns, List<? extends List<?>> rows) {
+    public QueryResult(List<Column> columns, List<? extends List<?>> rows) {
         this.columns = List.copyOf(columns);
-        Map<String, Integer> index = new HashMap<>();
+        Map<String, Integer> index = new LinkedHashMap<>();
         for (int i = 0; i < this.columns.size(); i++) {
-            index.putIfAbsent(this.columns.get(i), i);
+            index.putIfAbsent(this.columns.get(i).name(), i);
         }
         List<Row> copy = new ArrayList<>(rows.size());
         for (List<?> values : rows) {
@@ -33,11 +33,23 @@ public final class QueryResult implements Iterable<Row> {
         this.rows = Collections.unmodifiableList(copy);
     }
 
+    /** 由列名和值创建，各列的类型由值推断，见 {@link ColumnType#infer}。 */
+    public static QueryResult of(List<String> names, List<? extends List<?>> rows) {
+        List<Column> columns = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
+            int position = i;
+            columns.add(new Column(names.get(i),
+                    ColumnType.infer(rows.stream().map(row -> (Object) row.get(position)).toList())));
+        }
+        return new QueryResult(columns, rows);
+    }
+
     public static QueryResult empty() {
         return new QueryResult(List.of(), List.of());
     }
 
-    public List<String> columns() {
+    /** 各列的名称和类型，与 {@link Row#values()} 的顺序一致。没有访问数据库就能确定结果为空时，列表也为空。 */
+    public List<Column> columns() {
         return columns;
     }
 

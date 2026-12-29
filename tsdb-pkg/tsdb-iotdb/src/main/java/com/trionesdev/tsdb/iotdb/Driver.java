@@ -8,6 +8,8 @@ import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Row;
@@ -110,13 +112,17 @@ final class Driver implements TsdbDriver {
         TimePrecision current = timePrecision(query.database());
         Table table = read(query.database(), IotdbSql.query(query, current), current);
         // IoTDB 可能把列名转为小写，因此使用查询中的名称
-        List<String> columns = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         if (query.window() != null || !query.isAggregated()) {
-            columns.add(Point.TIME);
+            names.add(Point.TIME);
         }
-        columns.addAll(query.selectTags());
-        columns.addAll(query.groupByTags());
-        query.selections().forEach(selection -> columns.add(selection.alias()));
+        names.addAll(query.selectTags());
+        names.addAll(query.groupByTags());
+        query.selections().forEach(selection -> names.add(selection.alias()));
+        List<Column> columns = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
+            columns.add(new Column(names.get(i), table.columns().get(i).type()));
+        }
         return new QueryResult(columns, table.rows());
     }
 
@@ -197,8 +203,12 @@ final class Driver implements TsdbDriver {
     private Table read(String database, String statement, TimePrecision timePrecision) {
         return withSession(database, session -> {
             try (SessionDataSet data = openQuery(session, statement)) {
-                List<String> columns = data.getColumnNames();
+                List<String> names = data.getColumnNames();
                 List<String> types = data.getColumnTypes();
+                List<Column> columns = new ArrayList<>(names.size());
+                for (int i = 0; i < names.size(); i++) {
+                    columns.add(new Column(names.get(i), columnType(types.get(i))));
+                }
                 List<List<Object>> rows = new ArrayList<>();
                 SessionDataSet.DataIterator iterator = data.iterator();
                 while (iterator.next()) {
@@ -236,6 +246,20 @@ final class Driver implements TsdbDriver {
         }
     }
 
+    /** 与 {@link #value} 返回的 Java 类型对应。 */
+    private static ColumnType columnType(String type) {
+        return switch (type) {
+            case "BOOLEAN" -> ColumnType.BOOLEAN;
+            case "INT32" -> ColumnType.INT32;
+            case "INT64" -> ColumnType.INT64;
+            case "FLOAT" -> ColumnType.FLOAT;
+            case "DOUBLE" -> ColumnType.DOUBLE;
+            case "TIMESTAMP" -> ColumnType.TIMESTAMP;
+            case "TEXT", "STRING" -> ColumnType.STRING;
+            default -> ColumnType.UNKNOWN;
+        };
+    }
+
     private static Object value(SessionDataSet.DataIterator iterator, int column, String type,
                                 TimePrecision timePrecision) throws StatementExecutionException {
         if (iterator.isNull(column)) {
@@ -267,7 +291,7 @@ final class Driver implements TsdbDriver {
         T run(ITableSession session) throws Exception;
     }
 
-    private record Table(List<String> columns, List<List<Object>> rows) {
+    private record Table(List<Column> columns, List<List<Object>> rows) {
     }
 
     private final class Schema implements SchemaOperations {

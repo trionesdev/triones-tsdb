@@ -105,7 +105,7 @@ class TsdbTemplateTest {
 
     @Test
     void findsEntities() {
-        driver.result = new QueryResult(List.of("time", "device_id", "line", "temperature", "state", "level"),
+        driver.result = QueryResult.of(List.of("time", "device_id", "line", "temperature", "state", "level"),
                 List.of(Arrays.asList(T0, "d1", "3", 1.5, "OK", 4), Arrays.asList(T0, "d2", null, null, null, 5)));
         List<Sensor> found = template.find(Sensor.class, RANGE, TagFilter.eq("device_id", "d1"));
         assertEquals(List.of("device_id", "line"), driver.query.selectTags());
@@ -125,7 +125,7 @@ class TsdbTemplateTest {
 
     @Test
     void mapsAggregatesToPlainRecordIgnoringCase() {
-        driver.result = new QueryResult(List.of("time", "device", "AVGTEMP", "count", "unknown"),
+        driver.result = QueryResult.of(List.of("time", "device", "AVGTEMP", "count", "unknown"),
                 List.of(Arrays.asList(T0, "d1", 1.5f, 2.0, "x")));
         TsQuery query = template.from(Meter.class).range(RANGE).select(Selection.avg("total")).build();
         assertEquals("other", query.database());
@@ -138,10 +138,10 @@ class TsdbTemplateTest {
         List<String> columns = List.of("time", "avgTemp", "count");
         for (List<Object> row : List.of(Arrays.<Object>asList(T0, 1.0, 2.5), Arrays.<Object>asList(T0, 1.0, 1L << 40),
                 Arrays.<Object>asList(T0, null, 1), Arrays.<Object>asList(T0, "text", 1))) {
-            driver.result = new QueryResult(columns, List.of(row));
+            driver.result = QueryResult.of(columns, List.of(row));
             assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class), row.toString());
         }
-        driver.result = new QueryResult(List.of("time"), List.of(List.of(T0)));
+        driver.result = QueryResult.of(List.of("time"), List.of(List.of(T0)));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class))
                 .getMessage().contains("avgTemp"));
     }

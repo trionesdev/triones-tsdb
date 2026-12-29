@@ -10,6 +10,8 @@ import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.TsQuery;
@@ -101,22 +103,32 @@ final class Driver implements TsdbDriver {
 
     @Override
     public QueryResult query(TsQuery query) {
-        List<String> columns = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         if (query.window() != null || !query.isAggregated()) {
-            columns.add(Point.TIME);
+            names.add(Point.TIME);
         }
-        columns.addAll(query.selectTags());
-        columns.addAll(query.groupByTags());
-        query.selections().forEach(selection -> columns.add(selection.alias()));
+        int firstTag = names.size();
+        names.addAll(query.selectTags());
+        names.addAll(query.groupByTags());
+        int afterTags = names.size();
+        query.selections().forEach(selection -> names.add(selection.alias()));
 
         List<List<Object>> rows = new ArrayList<>();
         for (JsonNode node : read(query.database(), InfluxSql.query(query))) {
             // SQL 中的名称已转为小写，结果使用查询中的写法；值为空的列不会出现在 JSON 中
-            List<Object> row = new ArrayList<>(columns.size());
-            for (String column : columns) {
-                row.add(value(LineProtocol.lower(column), node.get(LineProtocol.lower(column))));
+            List<Object> row = new ArrayList<>(names.size());
+            for (String name : names) {
+                row.add(value(LineProtocol.lower(name), node.get(LineProtocol.lower(name))));
             }
             rows.add(row);
+        }
+        // JSON 不含列的类型，字段只能由值推断
+        List<Column> columns = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
+            int position = i;
+            ColumnType type = i < firstTag ? ColumnType.TIMESTAMP : i < afterTags ? ColumnType.STRING
+                    : ColumnType.infer(rows.stream().map(row -> row.get(position)).toList());
+            columns.add(new Column(names.get(i), type));
         }
         return new QueryResult(columns, rows);
     }
@@ -127,7 +139,7 @@ final class Driver implements TsdbDriver {
     }
 
     /**
-     * 执行 SQL 查询。JSON 结果不含类型和值全为空的列，因此只有名为 time 的列转换为 Instant，其他时间列为字符串。
+     * 执行 SQL 查询。JSON 结果不含类型和值全为空的列，因此只有名为 time 的列转换为 Instant，其他时间列为字符串；列的类型由值推断。
      */
     @Override
     public QueryResult nativeQuery(String database, String statement) {
@@ -143,7 +155,7 @@ final class Driver implements TsdbDriver {
             columns.forEach(column -> row.add(value(column, node.get(column))));
             rows.add(row);
         }
-        return new QueryResult(List.copyOf(columns), rows);
+        return QueryResult.of(List.copyOf(columns), rows);
     }
 
     @Override

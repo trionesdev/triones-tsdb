@@ -6,8 +6,11 @@ import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.api.exception.TsdbException;
 import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
+import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.FieldFilter;
@@ -57,6 +60,13 @@ public abstract class TsdbContract {
     /** 连接配置，默认数据库由本类设置。 */
     protected abstract TsdbConfig.Builder config();
 
+    /** 测试库的时间精度。 */
+    protected abstract TimePrecision precision(TsdbClient client);
+
+    protected void createDatabase(TsdbClient client, String database) {
+        client.schema().createDatabase(database);
+    }
+
     protected void dropDatabase(TsdbClient client, String database) {
         client.nativeQuery("DROP DATABASE IF EXISTS " + database);
     }
@@ -88,7 +98,7 @@ public abstract class TsdbContract {
     @BeforeAll
     void connect() {
         client = TsdbClients.create(config().database(database).build());
-        client.schema().createDatabase(database);
+        createDatabase(client, database);
     }
 
     @AfterAll
@@ -126,7 +136,20 @@ public abstract class TsdbContract {
         return TsQuery.from(table).range(T0, T0.plusSeconds(3600));
     }
 
+    private static List<String> names(QueryResult result) {
+        return result.columns().stream().map(Column::name).toList();
+    }
+
+    /** 同时核对每个非空值都符合该列的类型。 */
     private static List<List<Object>> values(QueryResult result) {
+        for (Row row : result) {
+            for (int i = 0; i < row.values().size(); i++) {
+                if (row.values().get(i) != null) {
+                    assertEquals(result.columns().get(i).type(), ColumnType.of(row.values().get(i)),
+                            result.columns().get(i).name());
+                }
+            }
+        }
         return result.rows().stream().map(Row::values).toList();
     }
 
@@ -151,9 +174,21 @@ public abstract class TsdbContract {
                 .field("d", Math.PI).field("s", text).build());
         QueryResult result = client.query(query("types").selectTag("device")
                 .select("b", "i", "l", "f", "d", "s").where(TagFilter.eq("device", tag)).build());
-        assertEquals(List.of("time", "device", "b", "i", "l", "f", "d", "s"), result.columns());
+        assertEquals(List.of("time", "device", "b", "i", "l", "f", "d", "s"), names(result));
         assertEquals(List.of(storedAll(T0.plusMillis(123), tag, true, 42, Long.MAX_VALUE, 1.5f, Math.PI, text)),
                 values(result));
+    }
+
+    @Test
+    void describesColumnsOfEmptyResults() {
+        table("nothing", DataType.DOUBLE);
+        write(point("nothing", "a", 0, 1.0));
+        QueryResult result = client.query(TsQuery.from("nothing").range(at(10), at(20))
+                .selectTag("device").select("v").build());
+        assertTrue(result.isEmpty());
+        assertEquals(List.of("time", "device", "v"), names(result));
+        assertEquals(List.of(ColumnType.TIMESTAMP, ColumnType.STRING),
+                result.columns().subList(0, 2).stream().map(Column::type).toList());
     }
 
     @Test
@@ -463,5 +498,79 @@ public abstract class TsdbContract {
         assertEquals(List.of(), failures);
         assertEquals(3000L, client.query(query("bulk").select(Selection.count("v")).build())
                 .rows().get(0).getLong("count_v"));
+    }
+
+    /** 数据库能区分的最短时间。 */
+    private Duration unit() {
+        return Duration.between(Instant.EPOCH, precision(client).fromEpoch(1));
+    }
+
+    private static Point pointAt(String table, Instant time, Object value) {
+        return Point.builder(table).tag("device", "a").field("v", value).timestamp(time).build();
+    }
+
+    @Test
+    void keepsFinestTimestamps() {
+        table("finest", DataType.DOUBLE);
+        Duration unit = unit();
+        Instant next = T0.plus(unit);
+        Instant last = at(1).minus(unit);
+        write(pointAt("finest", T0, 1.0), pointAt("finest", next, 2.0), pointAt("finest", next.plus(unit), 3.0),
+                pointAt("finest", last, 4.0));
+        assertEquals(List.of(List.of(T0, 1.0), List.of(next, 2.0), List.of(next.plus(unit), 3.0), List.of(last, 4.0)),
+                values(client.query(query("finest").select("v").build())));
+
+        List<List<Object>> second = List.of(List.of(next, 2.0));
+        assertEquals(second, values(client.query(TsQuery.from("finest").range(next, next.plus(unit))
+                .select("v").build())));
+        // 边界可以比数据库精度更细
+        assertEquals(second, values(client.query(TsQuery.from("finest").range(T0.plusNanos(1), next.plusNanos(1))
+                .select("v").build())));
+
+        if (unit.toNanos() > 1) {
+            assertEquals(1, client.write(List.of(pointAt("finest", next.plusNanos(1), 5.0))).failures().size());
+        }
+    }
+
+    @Test
+    void windowsSeparateFinestTimestamps() {
+        table("finest_windows", DataType.DOUBLE);
+        Duration window = Duration.ofMillis(20);
+        Instant second = T0.plus(window);
+        Instant third = second.plus(window);
+        write(pointAt("finest_windows", T0, 1.0), pointAt("finest_windows", T0.plus(unit()), 2.0),
+                pointAt("finest_windows", second.minus(unit()), 3.0), pointAt("finest_windows", third, 7.0));
+        for (Fill fill : List.of(Fill.NONE, Fill.NULL, Fill.LINEAR)) {
+            List<List<Object>> expected = new ArrayList<>();
+            expected.add(List.of(T0, 6.0, 1.0, 3.0));
+            if (fill != Fill.NONE) {
+                expected.add(fill == Fill.NULL ? Arrays.asList(second, null, null, null)
+                        : List.of(second, 6.5, 4.0, 5.0));
+            }
+            expected.add(List.of(third, 7.0, 7.0, 7.0));
+            assertEquals(expected, values(client.query(TsQuery.from("finest_windows")
+                    .range(T0, third.plus(window)).select(Selection.sum("v"), Selection.first("v"), Selection.last("v"))
+                    .window(window).fill(fill).build())), fill.name());
+        }
+    }
+
+    @Test
+    void deletesOnlyTheFinestTimestampInRange() {
+        assumeTrue(client.capabilities().contains(Capability.DELETE));
+        table("finest_deletes", DataType.DOUBLE);
+        Instant next = T0.plus(unit());
+        write(pointAt("finest_deletes", T0, 1.0), pointAt("finest_deletes", next, 2.0),
+                pointAt("finest_deletes", next.plus(unit()), 3.0));
+        client.delete(new DeleteRequest("finest_deletes", new TimeRange(next, next.plus(unit()))));
+        assertEquals(List.of(1.0, 3.0), matching("finest_deletes"));
+    }
+
+    /** 纳秒精度只能表示到 2262 年。 */
+    @Test
+    void acceptsRangesBeyondPrecision() {
+        table("far", DataType.DOUBLE);
+        write(point("far", "a", 0, 1.0));
+        assertEquals(List.of(List.of(T0, 1.0)), values(client.query(TsQuery.from("far")
+                .range(Instant.EPOCH, Instant.parse("9999-01-01T00:00:00Z")).select("v").build())));
     }
 }

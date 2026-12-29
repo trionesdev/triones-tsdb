@@ -14,6 +14,8 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Column;
+import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Row;
@@ -169,7 +171,8 @@ class DriverTest {
                 {"time":"2026-01-01T00:00:01","w":9007199254740993}
                 """);
         QueryResult result = client.query(query());
-        assertEquals(List.of("time", "Device", "V", "w"), result.columns());
+        assertEquals(List.of(new Column("time", ColumnType.TIMESTAMP), new Column("Device", ColumnType.STRING),
+                new Column("V", ColumnType.DOUBLE), new Column("w", ColumnType.INT64)), result.columns());
         assertEquals(List.of(Arrays.asList(T0.plusNanos(123456789), "a", 1.5, null),
                         Arrays.asList(T0.plusSeconds(1), null, null, 9007199254740993L)),
                 result.rows().stream().map(Row::values).toList());
@@ -185,14 +188,15 @@ class DriverTest {
     void keepsColumnsOfEmptyResults() {
         QueryResult result = client.query(query());
         assertTrue(result.isEmpty());
-        assertEquals(List.of("time", "Device", "V", "w"), result.columns());
+        assertEquals(List.of(new Column("time", ColumnType.TIMESTAMP), new Column("Device", ColumnType.STRING),
+                new Column("V", ColumnType.UNKNOWN), new Column("w", ColumnType.UNKNOWN)), result.columns());
     }
 
     @Test
     void nativeQueryCollectsColumnsOfAllRows() {
         reply(200, "{\"a\":1}\n{\"a\":2,\"B\":\"x\"}\n");
         QueryResult result = client.nativeQuery("SELECT 1");
-        assertEquals(List.of("a", "B"), result.columns());
+        assertEquals(List.of(new Column("a", ColumnType.INT64), new Column("B", ColumnType.STRING)), result.columns());
         assertEquals(List.of(Arrays.asList(1L, null), List.of(2L, "x")),
                 result.rows().stream().map(Row::values).toList());
     }

@@ -6,6 +6,7 @@ import com.trionesdev.tsdb.api.exception.TsdbException;
 import com.trionesdev.tsdb.api.exception.TsdbWriteException;
 import com.trionesdev.tsdb.api.exception.UnsupportedCapabilityException;
 import com.trionesdev.tsdb.api.model.Point;
+import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
@@ -179,6 +180,19 @@ class DefaultTsdbClientTest {
         assertThrows(TsdbWriteException.class, () -> client.write(points(1)));
         assertTrue(Thread.interrupted());
         assertEquals(1, driver.writes.size());
+    }
+
+    @Test
+    void limitsRangeToWhatThePrecisionCanRepresent() {
+        driver.precision = TimePrecision.NANOSECONDS;
+        client.query(TsQuery.from("sensor").range(Instant.MIN, Instant.MAX).select("v").build());
+        TimeRange sent = driver.queries.get(0).range();
+        assertTrue(TimePrecision.NANOSECONDS.toEpoch(sent.start()) < TimePrecision.NANOSECONDS.toEpoch(T0));
+        assertEquals(Long.MAX_VALUE, TimePrecision.NANOSECONDS.toEpoch(sent.end()));
+
+        Instant far = Instant.parse("3000-01-01T00:00:00Z");
+        assertTrue(client.query(TsQuery.from("sensor").range(far, far.plusSeconds(1)).select("v").build()).isEmpty());
+        assertEquals(1, driver.queries.size());
     }
 
     @Test

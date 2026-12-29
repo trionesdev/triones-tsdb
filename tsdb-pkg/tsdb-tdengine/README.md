@@ -70,7 +70,7 @@ client.schema().createTable("factory", new TableSchema("sensor",
 - **断线**：自动重连并重试。持续断网时，每次尝试最多等待 `connectTimeout` 乘以节点数，默认尝试 3 次后抛出可重试的异常。
 - **没有标签的点**会逐个报告失败。
 - **重复写入**：同一时间线、同一时间戳再次写入时，只覆盖这次写入的字段，保留其他字段。
-- **时间精度**：由各数据库建库时决定，驱动自动读取。`createDatabase` 使用服务端默认精度，需要其他精度时用 `nativeQuery` 建库。
+- **时间精度**：由各数据库建库时决定，驱动自动读取。`createDatabase` 使用服务端默认精度，需要其他精度时用 `nativeQuery` 建库，如 `CREATE DATABASE factory PRECISION 'ns'`。
 - **窗口**：TDengine 要求不短于 10 毫秒。
 - **元数据**：`listTables` 只列出超级表；`describeTable` 遇到接口无法表示的字段类型时抛出异常。
 - **底层对象**：`client.unwrap(DataSource.class)` 返回连接池，其连接没有当前数据库，语句中需写明库名。
@@ -86,10 +86,10 @@ $env:TDENGINE_TEST_PASSWORD = "<密码>"
 mvn test -pl tsdb-pkg/tsdb-tdengine -am "-Dtest=Tdengine*IT" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
-测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库，结束后删除，账号需要有建库和删库权限。
+接口约定会在毫秒、微秒、纳秒精度的数据库上各测一遍。测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库，结束后删除，账号需要有建库和删库权限。
 
 尚未验证：
 
 - 时间范围首尾没有数据的窗口如何填充。
 - 向整数字段写入小数时，是报错还是取整。
-- 真实的多节点集群、微秒和纳秒精度。
+- 真实的多节点集群。

@@ -25,6 +25,7 @@ public class FakeDriver implements TsdbDriver {
     final List<DeleteRequest> deletes = new ArrayList<>();
     Function<List<Point>, WriteResult> onWrite = points -> WriteResult.success(points.size());
     RuntimeException nativeError;
+    TimePrecision precision = TimePrecision.MILLISECONDS;
     int nativeCalls;
     int closeCalls;
 
@@ -35,7 +36,7 @@ public class FakeDriver implements TsdbDriver {
 
     @Override
     public TimePrecision timePrecision(String database) {
-        return TimePrecision.MILLISECONDS;
+        return precision;
     }
 
     @Override

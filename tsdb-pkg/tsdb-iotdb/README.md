@@ -44,7 +44,7 @@ client.schema().createDatabase("factory");
 
 - **自动建表**：写入时表或列不存在会自动创建，但数据库须先创建。
 - **字段类型**：与已有列类型冲突的点会写入失败，同批中表和列类型都相同的点会一起失败。
-- **时间精度**：由集群配置决定，驱动自动读取。
+- **时间精度**：由服务端的 `timestamp_precision` 决定，整个集群相同，首次启动后不能更改。驱动自动读取。
 - **表结构**：`describeTable` 忽略 ATTRIBUTE 列，遇到接口无法表示的字段类型时抛出异常。
 - **断线**：自动重连。官方客户端的查询固定重试 10 次，网络无响应（而非拒绝连接）时，查询可能要等数分钟才失败。
 - **底层对象**：`client.unwrap(ITableSessionPool.class)` 返回未绑定数据库的会话池。
@@ -83,5 +83,7 @@ mvn test -pl tsdb-pkg/tsdb-iotdb -am "-Dtest=Iotdb*IT" "-Dsurefire.failIfNoSpeci
 ```
 
 测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库（视图测试还有同名的树库 `root.tsdb_it_…`），结束后删除，账号需要有建库和删库权限。
+
+`IotdbContractIT` 按所连服务端的精度测试，要测微秒或纳秒，须另建一个该精度的 IoTDB。
 
 尚未验证：真实的多节点集群与 `cluster.discovery=true`、微秒和纳秒精度。

@@ -34,6 +34,13 @@ public enum TimePrecision {
         return isExact(instant) ? instant : floor(instant).plus(1, unit);
     }
 
+    /** 把超出该精度可表示范围（见 {@link #toEpoch}）的时间换成最接近的边界，用于换算查询边界。 */
+    public Instant clamp(Instant instant) {
+        Instant min = Instant.ofEpochSecond(Long.MIN_VALUE / unitsPerSecond);
+        Instant max = fromEpoch(Long.MAX_VALUE);
+        return instant.isBefore(min) ? min : instant.isAfter(max) ? max : instant;
+    }
+
     /**
      * 转换为该精度的 epoch 值，多余的精度被截断。
      *

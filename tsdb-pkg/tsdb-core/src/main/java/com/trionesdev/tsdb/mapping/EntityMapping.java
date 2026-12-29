@@ -241,7 +241,7 @@ final class EntityMapping<T> {
         if (constructor == null) {
             throw invalid("cannot be instantiated, it needs to be a record or have a no-argument constructor");
         }
-        List<String> columns = result.columns().stream().map(name -> name.toLowerCase(Locale.ROOT)).toList();
+        List<String> columns = result.columns().stream().map(column -> column.name().toLowerCase(Locale.ROOT)).toList();
         List<T> entities = new ArrayList<>(result.rows().size());
         for (Row row : result) {
             Map<String, Object> values = new HashMap<>();
