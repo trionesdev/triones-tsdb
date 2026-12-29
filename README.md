@@ -5,7 +5,7 @@
 | 模块 | 说明 | 状态 |
 |---|---|---|
 | `tsdb-pkg/tsdb-core` | 统一接口、驱动 SPI、校验、分批、重试；无第三方运行时依赖 | 可用 |
-| [`tsdb-pkg/tsdb-iotdb`](tsdb-pkg/tsdb-iotdb/README.md) | Apache IoTDB 2.x（表模型）驱动 | 已在真实数据库上验证 |
+| [`tsdb-pkg/tsdb-iotdb`](tsdb-pkg/tsdb-iotdb/README.md) | Apache IoTDB 2.x（表模型）驱动，可通过视图只读查询树模型数据 | 已在真实数据库上验证 |
 | [`tsdb-pkg/tsdb-tdengine`](tsdb-pkg/tsdb-tdengine/README.md) | TDengine 3.x 驱动 | 仅通过离线测试，尚未在真实数据库上验证 |
 | `tsdb-pkg/tsdb-influxdb` | InfluxDB 驱动 | 未实现 |
 | [`tsdb-pkg/tsdb-spring-boot-starter`](tsdb-pkg/tsdb-spring-boot-starter/README.md) | Spring Boot 3.5 自动配置，各数据库共用 | 可用 |

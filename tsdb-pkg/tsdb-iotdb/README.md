@@ -1,6 +1,6 @@
 # tsdb-iotdb
 
-[tsdb](../../README.md) 的 Apache IoTDB 驱动，使用 2.x 的**表模型**，不支持树模型。客户端版本为 `iotdb-session 2.0.12`。
+[tsdb](../../README.md) 的 Apache IoTDB 驱动，使用 2.x 的**表模型**。已有的树模型数据可以[通过视图只读查询](#查询树模型数据)，不支持写入树模型。客户端版本为 `iotdb-session 2.0.12`。
 
 ## 使用
 
@@ -49,6 +49,27 @@ client.schema().createDatabase("factory");
 - **断线**：自动重连。官方客户端的查询固定重试 10 次，网络无响应（而非拒绝连接）时，查询可能要等数分钟才失败。
 - **底层对象**：`client.unwrap(ITableSessionPool.class)` 返回未绑定数据库的会话池。
 
+## 查询树模型数据
+
+IoTDB 2.0.5 及以上可以用“树转表视图”把树模型数据映射成只读的表，之后的查询与普通表相同。视图只需创建一次，所在的数据库须先存在：
+
+```java
+client.schema().createDatabase("factory");
+client.nativeQuery("""
+        CREATE OR REPLACE VIEW factory.sensor
+          (region TAG, device TAG, temperature DOUBLE FIELD, humidity DOUBLE FIELD FROM "Humidity")
+        AS root.factory.sensor.**
+        """);
+```
+
+- 标签按顺序对应路径中 `**` 开始的各个层级，例如 `root.factory.sensor.north.d1` 的 `region` 是 north，`device` 是 d1。层级不足的设备，缺少的标签为空。
+- 测点名含大写字母时，须用 `FROM "原名"` 指明，此时必须写出类型，否则会报 `Unknown type: FIELD`。
+- 测点类型与视图中声明的不一致时，该列的值为空。
+- 视图只读，写入和删除都会被拒绝，数据仍由原来的树模型程序写入。
+- 创建视图后新增的数据和设备可以直接查到，不需要重建视图。
+
+以上行为已在真实数据库上验证，见 `IotdbTreeViewIT`。
+
 ## 在真实数据库上测试
 
 设置以下环境变量后测试才会启用，在仓库根目录运行（PowerShell）：
@@ -60,6 +81,6 @@ $env:IOTDB_TEST_PASSWORD = "<密码>"
 mvn test -pl tsdb-pkg/tsdb-iotdb -am "-Dtest=Iotdb*IT" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
-测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库，结束后删除，账号需要有建库和删库权限。
+测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库（视图测试还有同名的树库 `root.tsdb_it_…`），结束后删除，账号需要有建库和删库权限。
 
 尚未验证：多节点集群与 `cluster.discovery=true`、微秒和纳秒精度。
