@@ -26,7 +26,7 @@ final class TdengineConnections implements ConnectionSource {
     TdengineConnections(TsdbConfig config) {
         this.config = config;
         this.poolSize = Integer.parseInt(
-                config.getProperties().getOrDefault(TdengineDriverProvider.CONNECTION_POOL_SIZE, "8"));
+                config.getProperties().getOrDefault(DriverProvider.CONNECTION_POOL_SIZE, "8"));
     }
 
     @Override

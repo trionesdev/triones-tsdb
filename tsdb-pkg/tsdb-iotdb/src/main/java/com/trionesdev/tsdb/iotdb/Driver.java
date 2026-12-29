@@ -35,7 +35,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** 基于表模型会话池的驱动。每个数据库一个会话池，避免会话间互相影响当前数据库。 */
-final class IotdbDriver implements TsdbDriver {
+final class Driver implements TsdbDriver {
     private static final Set<Capability> CAPABILITIES = Set.of(
             Capability.FILL_NULL, Capability.FILL_PREVIOUS, Capability.FILL_LINEAR,
             Capability.DELETE, Capability.DELETE_BY_TAG, Capability.TABLE_DDL);
@@ -51,12 +51,12 @@ final class IotdbDriver implements TsdbDriver {
     private final SchemaOperations schema = new Schema();
     private volatile TimePrecision precision;
 
-    IotdbDriver(TsdbConfig config) {
+    Driver(TsdbConfig config) {
         this.config = config;
         this.poolSize = Integer.parseInt(
-                config.getProperties().getOrDefault(IotdbDriverProvider.SESSION_POOL_SIZE, "8"));
+                config.getProperties().getOrDefault(DriverProvider.SESSION_POOL_SIZE, "8"));
         this.clusterDiscovery = Boolean.parseBoolean(
-                config.getProperties().get(IotdbDriverProvider.CLUSTER_DISCOVERY));
+                config.getProperties().get(DriverProvider.CLUSTER_DISCOVERY));
     }
 
     @Override

@@ -17,7 +17,7 @@ import com.trionesdev.tsdb.spi.TsdbDriverProvider;
  *   <li>{@value #STRING_LENGTH}：建表时字符串列和标签的最大字符数，默认 255。</li>
  * </ul>
  */
-public final class TdengineDriverProvider implements TsdbDriverProvider {
+public final class DriverProvider implements TsdbDriverProvider {
     public static final String NAME = "tdengine";
     public static final String CONNECTION_POOL_SIZE = "connection.pool.size";
     public static final String TIME_COLUMN = "time.column";
@@ -30,7 +30,7 @@ public final class TdengineDriverProvider implements TsdbDriverProvider {
 
     @Override
     public TsdbDriver create(TsdbConfig config) {
-        return new TdengineDriver(new TdengineConnections(config), new TdengineSql(
+        return new Driver(new TdengineConnections(config), new TdengineSql(
                 config.getProperties().getOrDefault(TIME_COLUMN, "ts"),
                 Integer.parseInt(config.getProperties().getOrDefault(STRING_LENGTH, "255"))));
     }

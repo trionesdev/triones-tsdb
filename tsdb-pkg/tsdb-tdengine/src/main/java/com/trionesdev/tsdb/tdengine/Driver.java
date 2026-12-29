@@ -30,7 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class TdengineDriver implements TsdbDriver {
+final class Driver implements TsdbDriver {
     private static final Set<Capability> CAPABILITIES = Set.of(
             Capability.FILL_NULL, Capability.FILL_PREVIOUS, Capability.FILL_LINEAR,
             Capability.DELETE, Capability.DELETE_BY_TAG, Capability.TABLE_DDL, Capability.SCHEMA_REQUIRED);
@@ -42,7 +42,7 @@ final class TdengineDriver implements TsdbDriver {
     private final Map<String, TimePrecision> precisions = new ConcurrentHashMap<>();
     private final SchemaOperations schema = new Schema();
 
-    TdengineDriver(ConnectionSource connections, TdengineSql sql) {
+    Driver(ConnectionSource connections, TdengineSql sql) {
         this.connections = connections;
         this.sql = sql;
     }

@@ -15,7 +15,7 @@ import com.trionesdev.tsdb.spi.TsdbDriverProvider;
  *       经公网、NAT 或 Docker 访问时通常不满足，会导致断线后无法重连。</li>
  * </ul>
  */
-public final class IotdbDriverProvider implements TsdbDriverProvider {
+public final class DriverProvider implements TsdbDriverProvider {
     public static final String NAME = "iotdb";
     public static final String SESSION_POOL_SIZE = "session.pool.size";
     public static final String CLUSTER_DISCOVERY = "cluster.discovery";
@@ -27,6 +27,6 @@ public final class IotdbDriverProvider implements TsdbDriverProvider {
 
     @Override
     public TsdbDriver create(TsdbConfig config) {
-        return new IotdbDriver(config);
+        return new Driver(config);
     }
 }
