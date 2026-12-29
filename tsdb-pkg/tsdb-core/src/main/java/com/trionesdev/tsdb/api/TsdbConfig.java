@@ -1,0 +1,151 @@
+package com.trionesdev.tsdb.api;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+
+/** 连接配置。驱动专有的配置放在 {@link #getProperties()} 中。 */
+public final class TsdbConfig {
+    private final String driver;
+    private final String url;
+    private final String username;
+    private final String password;
+    private final String token;
+    private final String database;
+    private final Duration connectTimeout;
+    private final Duration requestTimeout;
+    private final Map<String, String> properties;
+
+    private TsdbConfig(Builder builder) {
+        this.driver = Objects.requireNonNull(builder.driver, "driver");
+        this.url = Objects.requireNonNull(builder.url, "url");
+        this.username = builder.username;
+        this.password = builder.password;
+        this.token = builder.token;
+        this.database = builder.database;
+        this.connectTimeout = requirePositive(builder.connectTimeout, "connectTimeout");
+        this.requestTimeout = requirePositive(builder.requestTimeout, "requestTimeout");
+        this.properties = Map.copyOf(builder.properties);
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    private static Duration requirePositive(Duration value, String name) {
+        if (value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(name + " must be positive");
+        }
+        return value;
+    }
+
+    /** 驱动名称，如 iotdb、tdengine。 */
+    public String getDriver() {
+        return driver;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+
+    public String getToken() {
+        return token;
+    }
+
+    /** 默认数据库，可为 null。 */
+    public String getDatabase() {
+        return database;
+    }
+
+    public Duration getConnectTimeout() {
+        return connectTimeout;
+    }
+
+    public Duration getRequestTimeout() {
+        return requestTimeout;
+    }
+
+    public Map<String, String> getProperties() {
+        return properties;
+    }
+
+    /** 不输出 URL、凭据和属性值，它们都可能含有敏感信息。 */
+    @Override
+    public String toString() {
+        return "TsdbConfig{driver=" + driver + ", database=" + database
+                + ", properties=" + properties.keySet() + "}";
+    }
+
+    public static final class Builder {
+        private final Map<String, String> properties = new LinkedHashMap<>();
+        private String driver;
+        private String url;
+        private String username;
+        private String password;
+        private String token;
+        private String database;
+        private Duration connectTimeout = Duration.ofSeconds(10);
+        private Duration requestTimeout = Duration.ofSeconds(30);
+
+        private Builder() {
+        }
+
+        public Builder driver(String driver) {
+            this.driver = driver;
+            return this;
+        }
+
+        public Builder url(String url) {
+            this.url = url;
+            return this;
+        }
+
+        public Builder username(String username) {
+            this.username = username;
+            return this;
+        }
+
+        public Builder password(String password) {
+            this.password = password;
+            return this;
+        }
+
+        public Builder token(String token) {
+            this.token = token;
+            return this;
+        }
+
+        public Builder database(String database) {
+            this.database = database;
+            return this;
+        }
+
+        public Builder connectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+            return this;
+        }
+
+        public Builder requestTimeout(Duration requestTimeout) {
+            this.requestTimeout = requestTimeout;
+            return this;
+        }
+
+        public Builder property(String name, String value) {
+            properties.put(name, value);
+            return this;
+        }
+
+        public TsdbConfig build() {
+            return new TsdbConfig(this);
+        }
+    }
+}

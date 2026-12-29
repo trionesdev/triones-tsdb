@@ -1,0 +1,100 @@
+package com.trionesdev.tsdb.api;
+
+import com.trionesdev.tsdb.api.model.Point;
+import com.trionesdev.tsdb.api.model.TimePrecision;
+import com.trionesdev.tsdb.api.query.DeleteRequest;
+import com.trionesdev.tsdb.api.query.Fill;
+import com.trionesdev.tsdb.api.query.QueryResult;
+import com.trionesdev.tsdb.api.query.Selection;
+import com.trionesdev.tsdb.api.query.TagFilter;
+import com.trionesdev.tsdb.api.query.TimeRange;
+import com.trionesdev.tsdb.api.query.TsQuery;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelTest {
+    private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+
+    private static Point.Builder point() {
+        return Point.builder("sensor").timestamp(T0);
+    }
+
+    private static TsQuery.Builder query() {
+        return TsQuery.from("sensor").range(T0, T0.plusSeconds(60));
+    }
+
+    @Test
+    void pointNormalizesAndSkipsNullFields() {
+        Point point = point().field("a", (short) 1).field("b", null).build();
+        assertEquals(1, point.fields().get("a"));
+        assertFalse(point.fields().containsKey("b"));
+        assertThrows(UnsupportedOperationException.class, () -> point.fields().put("x", 1));
+    }
+
+    @Test
+    void pointRejectsInvalidContent() {
+        assertThrows(IllegalArgumentException.class, () -> point().build());
+        assertThrows(IllegalArgumentException.class, () -> point().field("a", Double.NaN).build());
+        assertThrows(IllegalArgumentException.class, () -> point().field("a", BigDecimal.ONE).build());
+        assertThrows(IllegalArgumentException.class, () -> point().field("Time", 1).build());
+        assertThrows(IllegalArgumentException.class, () -> point().tag("id", "x").field("ID", 1).build());
+        assertThrows(IllegalArgumentException.class, () -> point().tag("id", null).field("a", 1).build());
+    }
+
+    @Test
+    void precisionConvertsIncludingBeforeEpoch() {
+        for (Instant instant : List.of(T0.plusMillis(123), Instant.ofEpochMilli(-1), Instant.ofEpochMilli(-1500))) {
+            for (TimePrecision precision : TimePrecision.values()) {
+                assertEquals(instant, precision.fromEpoch(precision.toEpoch(instant)));
+            }
+        }
+        Instant fine = Instant.ofEpochMilli(-1).plusNanos(1);
+        assertEquals(Instant.ofEpochMilli(-1), TimePrecision.MILLISECONDS.floor(fine));
+        assertEquals(Instant.EPOCH, TimePrecision.MILLISECONDS.ceil(fine));
+        assertEquals(-1, TimePrecision.MILLISECONDS.toEpoch(fine));
+    }
+
+    @Test
+    void queryRejectsInconsistentCombinations() {
+        assertThrows(NullPointerException.class, () -> TsQuery.from("sensor").select("a").build());
+        assertThrows(IllegalArgumentException.class, () -> query().build());
+        assertThrows(IllegalArgumentException.class,
+                () -> query().select("a").select(Selection.avg("a")).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> query().select("a").window(Duration.ofMinutes(1)).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> query().select(Selection.avg("a")).fill(Fill.LINEAR).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> query().select(Selection.avg("a"), Selection.avg("a")).build());
+        assertEquals("avg_a", query().select(Selection.avg("a")).build().selections().get(0).alias());
+    }
+
+    @Test
+    void deleteRejectsNotEqualFilters() {
+        assertThrows(IllegalArgumentException.class, () -> new DeleteRequest("sensor",
+                new TimeRange(T0, T0.plusSeconds(1)), TagFilter.ne("device", "a")));
+    }
+
+    @Test
+    void rowSupportsNullsAndNumericConversion() {
+        QueryResult result = new QueryResult(List.of("time", "a", "b"), List.of(Arrays.asList(T0, 3, null)));
+        assertEquals(T0, result.rows().get(0).getTime());
+        assertEquals(3.0, result.rows().get(0).getDouble("a"));
+        assertNull(result.rows().get(0).getLong("b"));
+        assertThrows(IllegalArgumentException.class, () -> result.rows().get(0).get("missing"));
+    }
+
+    @Test
+    void configToStringHidesSecrets() {
+        String text = TsdbConfig.builder().driver("x").url("jdbc:x://h?password=s3cret").password("s3cret")
+                .token("s3cret").property("key", "s3cret").build().toString();
+        assertFalse(text.contains("s3cret"));
+    }
+}

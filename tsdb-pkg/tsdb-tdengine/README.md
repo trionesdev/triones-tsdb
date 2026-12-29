@@ -1,0 +1,90 @@
+# tsdb-tdengine
+
+[tsdb](../../README.md) 的 TDengine 3.x 驱动，通过 taosAdapter 的 WebSocket 连接，不需要安装 TDengine 本地客户端。客户端版本为 `taos-jdbcdriver 3.10.1`。
+
+> **尚未在真实 TDengine 上验证。** 目前只通过了离线测试，SQL 依据官方文档编写。用于生产前请先运行下文的真实数据库测试。
+
+## 使用
+
+```xml
+<dependency>
+    <groupId>com.trionesdev.tsdb</groupId>
+    <artifactId>tsdb-tdengine</artifactId>
+    <version>1.0-SNAPSHOT</version>
+</dependency>
+```
+
+写入前必须先建表，且至少有一个标签：
+
+```java
+TsdbClient client = TsdbClients.create(TsdbConfig.builder()
+        .driver("tdengine")
+        .url("127.0.0.1:6041")
+        .username(System.getenv("TDENGINE_USERNAME"))
+        .password(System.getenv("TDENGINE_PASSWORD"))
+        .database("factory")
+        .property("string.length", "128")
+        .build());
+client.schema().createDatabase("factory");
+client.schema().createTable("factory", new TableSchema("sensor",
+        List.of("device"),
+        Map.of("temperature", DataType.DOUBLE)));
+```
+
+读写方法见[根目录 README](../../README.md)。
+
+## 配置
+
+`url` 为 taosAdapter 的 `host:port`，默认端口 6041，不是原生连接的 6030。用用户名和密码认证，或设置 `token`。
+
+| 专有属性 | 默认值 | 说明 |
+|---|---|---|
+| `connection.pool.size` | `8` | 每个连接池的最大连接数 |
+| `time.column` | `ts` | 主键时间列的实际名称，区分大小写；在接口中始终叫 `time` |
+| `string.length` | `255` | 建表时字符串字段和标签的最大字符数 |
+
+`string.length` 只影响之后新建的表。TDengine 限制一个表的标签总长不超过 16KB，而每个字符占 4 字节，标签较多时应调小。
+
+## 数据映射
+
+| 统一模型 | TDengine |
+|---|---|
+| 表 | 超级表 |
+| 一种标签组合 | 一个子表，名称为 `s_` 加表名与标签的哈希 |
+| 标签、`STRING` 字段 | `NCHAR(string.length)` |
+| `BOOLEAN` / `INT32` / `INT64` | `BOOL` / `INT` / `BIGINT` |
+| `FLOAT` / `DOUBLE` | `FLOAT` / `DOUBLE` |
+
+接入已有的超级表时注意：
+
+- 表名和列名须为小写。
+- 时间列不叫 `ts` 时设置 `time.column`。
+- 如果其他程序已按别的规则创建子表，同一标签组合的新数据会写入另一个子表，相同时间戳的数据不会相互覆盖。
+
+## 行为说明
+
+- **部分失败**：TDengine 的 INSERT 整条成功或失败，驱动会二分查找出错的点并写入其余的点。查找次数有上限，坏点很多时，个别正常的点可能一并报告失败，以 `WriteResult` 为准。
+- **没有标签的点**会逐个报告失败。
+- **时间精度**：由各数据库建库时决定，驱动自动读取。`createDatabase` 使用服务端默认精度，需要其他精度时用 `nativeQuery` 建库。
+- **窗口**：TDengine 要求不短于 10 毫秒。
+- **元数据**：`listTables` 只列出超级表；`describeTable` 遇到接口无法表示的字段类型时抛出异常。
+- **底层对象**：`client.unwrap(DataSource.class)` 返回连接池，其连接没有当前数据库，语句中需写明库名。
+
+## 在真实数据库上测试
+
+设置以下环境变量后测试才会启用，在仓库根目录运行（PowerShell）：
+
+```powershell
+$env:TDENGINE_TEST_URL = "127.0.0.1:6041"
+$env:TDENGINE_TEST_USERNAME = "<用户名>"
+$env:TDENGINE_TEST_PASSWORD = "<密码>"
+mvn test -pl tsdb-pkg/tsdb-tdengine -am "-Dtest=Tdengine*IT" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库，结束后删除，账号需要有建库和删库权限。
+
+需要重点确认：
+
+- 同一时间线、同一时间戳分两次写入不同字段时，是合并还是把未写的字段置空。
+- 窗口填充的边界。
+- 向整数字段写入小数时，是报错还是取整。

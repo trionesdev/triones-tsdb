@@ -1,0 +1,142 @@
+# tsdb
+
+多种时序数据库的统一 Java 接口。业务代码只依赖一套 API，换数据库时更换驱动依赖和连接配置即可。需要 Java 17。
+
+| 模块 | 说明 | 状态 |
+|---|---|---|
+| `tsdb-pkg/tsdb-core` | 统一接口、驱动 SPI、校验、分批、重试；无第三方运行时依赖 | 可用 |
+| [`tsdb-pkg/tsdb-iotdb`](tsdb-pkg/tsdb-iotdb/README.md) | Apache IoTDB 2.x（表模型）驱动 | 已在真实数据库上验证 |
+| [`tsdb-pkg/tsdb-tdengine`](tsdb-pkg/tsdb-tdengine/README.md) | TDengine 3.x 驱动 | 仅通过离线测试，尚未在真实数据库上验证 |
+| `tsdb-pkg/tsdb-influxdb` | InfluxDB 驱动 | 未实现 |
+
+## 快速开始
+
+先在本仓库执行 `mvn install`，再引入所需的驱动，它会带入 `tsdb-core`：
+
+```xml
+<dependency>
+    <groupId>com.trionesdev.tsdb</groupId>
+    <artifactId>tsdb-iotdb</artifactId>
+    <version>1.0-SNAPSHOT</version>
+</dependency>
+```
+
+客户端线程安全，应复用同一实例，用完后关闭。
+
+```java
+TsdbClient client = TsdbClients.create(TsdbConfig.builder()
+        .driver("iotdb")
+        .url("127.0.0.1:6667")
+        .username(System.getenv("TSDB_USERNAME"))
+        .password(System.getenv("TSDB_PASSWORD"))
+        .database("factory")
+        .build());
+
+// 建库建表，已存在时不做任何事
+client.schema().createDatabase("factory");
+client.schema().createTable("factory", new TableSchema("sensor",
+        List.of("device"),
+        Map.of("temperature", DataType.DOUBLE)));
+
+// 写入
+WriteResult result = client.write(List.of(Point.builder("sensor")
+        .tag("device", "d1")
+        .field("temperature", 21.5)
+        .timestamp(Instant.now().truncatedTo(ChronoUnit.MILLIS))
+        .build()));
+if (!result.isSuccess()) {
+    result.failures().forEach(f -> System.err.println(f.point() + ": " + f.message()));
+}
+
+// 最近 1 小时，每台设备每 5 分钟的平均温度
+QueryResult rows = client.query(TsQuery.from("sensor")
+        .range(TimeRange.last(Duration.ofHours(1)))
+        .where(TagFilter.in("device", List.of("d1", "d2")))
+        .select(Selection.avg("temperature").as("avg_temp"))
+        .groupByTag("device")
+        .window(Duration.ofMinutes(5))
+        .build());
+for (Row row : rows) {
+    System.out.println(row.getTime() + " " + row.getString("device") + " " + row.getDouble("avg_temp"));
+}
+```
+
+## 数据模型
+
+一个点由表名、标签、字段和时间戳组成：
+
+- **标签**是字符串，用于标识和筛选时间线。每个点至少应有一个标签，TDengine 强制要求。
+- **字段**是测量值，类型为 `BOOLEAN`、`INT32`、`INT64`、`FLOAT`、`DOUBLE` 或 `STRING`。
+- 名称不区分大小写，按小写存储；查询结果的列名与查询中的写法一致。`time` 是保留名。
+- 默认只允许字母、数字和下划线组成的名称，可通过 `ClientOptions` 放宽。
+
+## 约定
+
+**写入**不是原子操作。个别点不合法或被数据库拒绝时不抛异常，**必须检查 `WriteResult`**；整批失败（如连接中断）且重试无效时抛出 `TsdbWriteException`。
+
+**时间戳**精度高于数据库精度时，该点默认会被拒绝。`Instant.now()` 通常高于毫秒，需要先截断，或把 `ClientOptions` 设为 `PrecisionLoss.TRUNCATE`。
+
+**查询**
+- 时间范围为 `[start, end)`，多个过滤条件之间为 AND。
+- 窗口按 UTC epoch 对齐，`time` 是窗口起始时间。
+- `limit` 和 `offset` 作用于整个结果，而不是每个分组。
+- 聚合结果的数值类型因数据库而异，用 `getDouble`、`getLong` 读取，不要强转。
+
+**删除**的标签条件只支持等于和 IN。
+
+**异常**：数据库操作失败抛出 `TsdbException`，参数不合法抛出 `IllegalArgumentException`，数据库不支持所需能力时抛出 `UnsupportedCapabilityException`。
+
+## 批量写入
+
+`BatchWriter` 在后台攒批写入，缓冲区满时 `add` 会阻塞。缓冲只在内存中，进程崩溃会丢失未写入的点。应先关闭它，再关闭客户端。
+
+```java
+try (BatchWriter writer = BatchWriter.builder(client,
+                failures -> failures.forEach(f -> System.err.println(f.message())))
+        .batchSize(1000)
+        .flushInterval(Duration.ofSeconds(1))
+        .build()) {
+    writer.add(Point.builder("sensor").tag("device", "d1").field("temperature", 21.5)
+            .timestamp(Instant.now().truncatedTo(ChronoUnit.MILLIS)).build());
+}
+```
+
+## 客户端选项
+
+默认每次请求最多 1000 个点，可重试的失败最多尝试 3 次，用 `ClientOptions` 调整：
+
+```java
+ClientOptions options = ClientOptions.DEFAULT
+        .withMaxBatchSize(5000)
+        .withRetryPolicy(new RetryPolicy(5, Duration.ofMillis(200), Duration.ofSeconds(5)))
+        .withPrecisionLoss(PrecisionLoss.TRUNCATE);
+```
+
+将其作为第二个参数传给 `TsdbClients.create(config, options)`。
+
+## 数据库差异
+
+用 `client.capabilities()` 判断当前数据库的能力：
+
+| 能力 | 含义 | IoTDB | TDengine |
+|---|---|:---:|:---:|
+| `FILL_NULL` / `FILL_PREVIOUS` / `FILL_LINEAR` | 窗口填充 | ✓ | ✓ |
+| `DELETE` / `DELETE_BY_TAG` | 按时间、标签删除 | ✓ | ✓ |
+| `TABLE_DDL` | 显式建表、删表 | ✓ | ✓ |
+| `SCHEMA_REQUIRED` | 写入前必须先建表 | | ✓ |
+
+为便于切换数据库，建议总是先建表。统一接口覆盖不到的功能，可用 `client.nativeQuery(...)` 执行原生语句（不要拼接不可信的输入），或用 `client.unwrap(...)` 取得底层对象。
+
+## 新增驱动
+
+1. 实现 `TsdbDriverProvider` 和 `TsdbDriver`，只负责翻译和传输；校验、分批、重试由 core 完成。
+2. 在 `META-INF/services/com.trionesdev.tsdb.spi.TsdbDriverProvider` 中登记。
+3. 继承 `tsdb-core` 测试包中的 `TsdbContract`，在真实数据库上检验约定，参考 `IotdbContractIT`。
+
+## 构建与测试
+
+```shell
+mvn test
+```
+
+默认只运行不依赖数据库的测试，连接真实数据库的测试见各驱动的 README。
