@@ -33,23 +33,23 @@ class TsdbTemplateTest {
     enum Status { OK, BROKEN { } }
 
     static class Base {
-        @TsTime
+        @TsColumn(timestamp = true)
         private Date at;
-        @TsTag("device_id")
+        @TsColumn(name = "device_id", tag = true)
         private String device;
     }
 
     @TsTable("sensor")
     static class Sensor extends Base {
         static final String CONSTANT = "x";
-        @TsTag
+        @TsColumn(tag = true)
         private Integer line;
         private Double temperature;
-        @TsField("state")
+        @TsColumn(name = "state")
         private Status status;
         private short level = 7;
         private transient Object cache = new Object();
-        @TsIgnore
+        @TsColumn(ignore = true)
         private Object ignored = new Object();
 
         private Sensor() {
@@ -57,7 +57,8 @@ class TsdbTemplateTest {
     }
 
     @TsTable(value = "meter", database = "other")
-    record Meter(Instant time, @TsTag String device, Long total, @TsIgnore Object extra) {
+    record Meter(Instant time, @TsColumn(tag = true) String device, Long total,
+                 @TsColumn(ignore = true) Object extra) {
     }
 
     record Average(long time, String device, double avgTemp, int count) {
@@ -167,21 +168,25 @@ class TsdbTemplateTest {
     }
 
     @TsTable("t")
-    record Duplicate(Instant time, int v, @TsField("V") int w) {
+    record Duplicate(Instant time, int v, @TsColumn(name = "V") int w) {
     }
 
     @TsTable("t")
-    record TwoTimes(@TsTime Instant a, @TsTime Instant b, int v) {
+    record TwoTimes(@TsColumn(timestamp = true) Instant a, @TsColumn(timestamp = true) Instant b, int v) {
     }
 
     @TsTable("t")
-    record Conflicting(Instant time, @TsTag @TsField("x") String v) {
+    record Conflicting(Instant time, @TsColumn(tag = true, ignore = true) String v, int w) {
+    }
+
+    @TsTable("t")
+    record RenamedTime(@TsColumn(name = "ts", timestamp = true) Instant at, int v) {
     }
 
     @Test
     void rejectsInvalidEntities() {
         for (Class<?> type : List.of(NoTime.class, NoField.class, BadType.class, Duplicate.class, TwoTimes.class,
-                Conflicting.class, Average.class)) {
+                Conflicting.class, RenamedTime.class, Average.class)) {
             assertTrue(assertThrows(IllegalArgumentException.class, () -> template.from(type), type.getName())
                     .getMessage().contains(type.getName()));
         }

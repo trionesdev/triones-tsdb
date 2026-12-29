@@ -18,8 +18,8 @@ import com.trionesdev.tsdb.api.query.TagFilter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
+import com.trionesdev.tsdb.mapping.TsColumn;
 import com.trionesdev.tsdb.mapping.TsTable;
-import com.trionesdev.tsdb.mapping.TsTag;
 import com.trionesdev.tsdb.mapping.TsdbTemplate;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -195,8 +195,8 @@ public abstract class TsdbContract {
     }
 
     @TsTable("entities")
-    public record Entity(@TsTag String device, @TsTag Integer line, Double temperature, Boolean online,
-                         Instant time) {
+    public record Entity(@TsColumn(tag = true) String device, @TsColumn(tag = true) Integer line,
+                         Double temperature, Boolean online, Instant time) {
     }
 
     @Test

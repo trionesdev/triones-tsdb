@@ -60,6 +60,9 @@ final class EntityMapping<T> {
         Map<String, String> columnsByName = new HashMap<>();
         for (Field field : fields(type)) {
             Property property = property(field);
+            if (property == null) {
+                continue;
+            }
             String key = property.column().toLowerCase(Locale.ROOT);
             if (properties.putIfAbsent(key, property) != null) {
                 throw invalid("has more than one property for column '" + property.column() + "'");
@@ -85,29 +88,34 @@ final class EntityMapping<T> {
         }
         for (Field field : type.getDeclaredFields()) {
             int modifiers = field.getModifiers();
-            if (!Modifier.isStatic(modifiers) && !Modifier.isTransient(modifiers) && !field.isSynthetic()
-                    && !field.isAnnotationPresent(TsIgnore.class)) {
+            if (!Modifier.isStatic(modifiers) && !Modifier.isTransient(modifiers) && !field.isSynthetic()) {
                 result.add(field);
             }
         }
         return result;
     }
 
+    /** @return 不参与映射时为 null */
     private Property property(Field field) {
-        TsTag tag = field.getAnnotation(TsTag.class);
-        TsField named = field.getAnnotation(TsField.class);
-        boolean time = field.isAnnotationPresent(TsTime.class);
-        if ((tag == null ? 0 : 1) + (named == null ? 0 : 1) + (time ? 1 : 0) > 1) {
-            throw invalid("has conflicting annotations on '" + field.getName() + "'");
+        TsColumn column = field.getAnnotation(TsColumn.class);
+        String name = column == null ? "" : column.name();
+        boolean tag = column != null && column.tag();
+        boolean timestamp = column != null && column.timestamp();
+        boolean ignore = column != null && column.ignore();
+        if ((tag ? 1 : 0) + (timestamp ? 1 : 0) + (ignore ? 1 : 0) > 1) {
+            throw invalid("property '" + field.getName() + "' can only be one of tag, timestamp and ignore");
+        }
+        if (timestamp && !name.isEmpty()) {
+            throw invalid("property '" + field.getName() + "' is the timestamp, its column cannot be renamed");
+        }
+        if (ignore) {
+            return null;
         }
         field.setAccessible(true);
-        if (tag != null) {
-            return new Property(field, tag.value().isEmpty() ? field.getName() : tag.value(), Role.TAG);
-        }
-        if (time || (named == null && field.getName().equalsIgnoreCase(Point.TIME))) {
+        if (timestamp || (!tag && name.isEmpty() && field.getName().equalsIgnoreCase(Point.TIME))) {
             return new Property(field, Point.TIME, Role.TIME);
         }
-        return new Property(field, named == null ? field.getName() : named.value(), Role.FIELD);
+        return new Property(field, name.isEmpty() ? field.getName() : name, tag ? Role.TAG : Role.FIELD);
     }
 
     /** 查询用的类必须能创建实例；只写入的类没有合适的构造方法也可以，因此推迟到读取时报错。 */
@@ -137,7 +145,7 @@ final class EntityMapping<T> {
             };
             if (!supported) {
                 throw invalid("property '" + property.field().getName() + "' has unsupported type "
-                        + javaType.getName() + ", use @TsIgnore to exclude it");
+                        + javaType.getName() + ", use @TsColumn(ignore = true) to exclude it");
             }
             switch (property.role()) {
                 case TIME -> timed = true;
@@ -146,7 +154,7 @@ final class EntityMapping<T> {
             }
         }
         if (!timed) {
-            throw invalid("needs a @TsTime property");
+            throw invalid("needs a timestamp property");
         }
         if (fields.isEmpty()) {
             throw invalid("needs at least one field");

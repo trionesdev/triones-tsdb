@@ -19,7 +19,7 @@ import java.util.Objects;
  *
  * <p>映射规则：
  * <ul>
- *   <li>实体是带 {@link TsTable} 的普通类或 record，包含一个 {@link TsTime} 属性、若干 {@link TsTag} 属性；
+ *   <li>实体是带 {@link TsTable} 的普通类或 record，包含一个时间戳属性和若干标签，用 {@link TsColumn} 声明；
  *       其余属性都是字段，类型须为 {@link DataType} 中的类型或枚举（按名称存为字符串）。</li>
  *   <li>值为 null 的标签和字段不写入。基本类型没有 null，可能缺失的字段应使用包装类型。</li>
  *   <li>查询结果按列名对应属性，忽略大小写。没有对应属性的列被忽略，没有对应列的属性保持初始值。

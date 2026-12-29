@@ -127,7 +127,7 @@ TsdbConfig config = TsdbConfig.builder()
 
 ```java
 @TsTable("sensor")
-public record SensorData(@TsTag String device, Double temperature, Instant time) {
+public record SensorData(@TsColumn(tag = true) String device, Double temperature, Instant time) {
 }
 
 public record HourlyAverage(Instant time, String device, Double avgTemp) {
@@ -154,15 +154,17 @@ List<HourlyAverage> averages = template.query(template.from(SensorData.class)
         .build(), HourlyAverage.class);
 ```
 
-| 注解 | 用途 | 支持的类型 |
-|---|---|---|
-| `@TsTable` | 表名，可选 `database`；写入和建表必需 | 普通类、record |
-| `@TsTime` | 时间戳，有且只有一个；名为 `time` 的属性可省略 | `Instant`、`Date`、毫秒 `long` |
-| `@TsTag` | 标签，可指定列名 | `String`、枚举、整数、`Boolean` |
-| `@TsField` | 只在字段列名与属性名不同时需要 | 基本类型及包装类、`String`、枚举 |
-| `@TsIgnore` | 不参与映射；普通类也可用 `transient` | |
+实体类用 `@TsTable("表名")` 声明，可选 `database`。属性只有一个注解 `@TsColumn`，用它的属性区分用途：
 
-- 未加注解的属性都是字段，列名就是属性名，不会转换成下划线形式。
+| 写法 | 用途 | 支持的类型 |
+|---|---|---|
+| 不加注解 | 同名字段；名为 `time` 的属性是时间戳 | 基本类型及包装类、`String`、枚举 |
+| `@TsColumn(tag = true)` | 标签 | `String`、枚举、整数、`Boolean` |
+| `@TsColumn(timestamp = true)` | 时间戳，有且只有一个；属性名为 `time` 时可省略 | `Instant`、`Date`、毫秒 `long` |
+| `@TsColumn(name = "avg_temp")` | 指定列名，可与 `tag` 一起使用 | |
+| `@TsColumn(ignore = true)` | 不参与映射；普通类也可用 `transient` | |
+
+- 未指定 `name` 时，列名就是属性名，不会转换成下划线形式。
 - 查询条件中使用的是列名，不是属性名。
 - 可能缺失的值请用 `Double` 等包装类型：基本类型写入时总是有值，读到 null 会报错。
 - 数值不能精确转换成整数属性时报错，不会截断，例如平均值应使用 `Double`。
