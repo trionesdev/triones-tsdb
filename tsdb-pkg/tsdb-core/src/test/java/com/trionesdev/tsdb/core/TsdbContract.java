@@ -10,6 +10,7 @@ import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.Fill;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Row;
@@ -19,6 +20,7 @@ import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
 import com.trionesdev.tsdb.mapping.TsColumn;
+import com.trionesdev.tsdb.mapping.TsQueryWrapper;
 import com.trionesdev.tsdb.mapping.TsTable;
 import com.trionesdev.tsdb.mapping.TsdbTemplate;
 import org.junit.jupiter.api.AfterAll;
@@ -156,6 +158,71 @@ public abstract class TsdbContract {
                 .select("v").where(TagFilter.in("device", List.of("a", "c"))).build())));
     }
 
+    private List<Object> matching(String table, FieldFilter... filters) {
+        return client.query(query(table).select("v").where(filters).build()).rows().stream()
+                .map(row -> row.get("v")).toList();
+    }
+
+    @Test
+    void filtersByField() {
+        table("field_double", DataType.DOUBLE);
+        write(point("field_double", "a", 0, -1.5), point("field_double", "a", 1, 2.0),
+                point("field_double", "b", 2, 3.5));
+        assertEquals(List.of(3.5), matching("field_double", FieldFilter.gt("v", 2)));
+        assertEquals(List.of(2.0, 3.5), matching("field_double", FieldFilter.ge("V", 2.0)));
+        assertEquals(List.of(-1.5), matching("field_double", FieldFilter.lt("v", 1e-7)));
+        assertEquals(List.of(-1.5, 2.0), matching("field_double", FieldFilter.le("v", 2)));
+        assertEquals(List.of(2.0), matching("field_double", FieldFilter.gt("v", -1.5), FieldFilter.lt("v", 3.5)));
+        assertEquals(List.of(2.0), values(client.query(query("field_double").select("v")
+                .where(TagFilter.eq("device", "a")).where(FieldFilter.gt("v", 0)).build())).stream()
+                .map(row -> row.get(1)).toList());
+
+        table("field_float", DataType.FLOAT);
+        write(point("field_float", "a", 0, 0.1f), point("field_float", "a", 1, 0.2f));
+        assertEquals(List.of(0.1f), matching("field_float", FieldFilter.eq("v", 0.1f)));
+        assertEquals(List.of(0.2f), matching("field_float", FieldFilter.gt("v", 0.1f)));
+
+        table("field_int", DataType.INT32);
+        write(point("field_int", "a", 0, -5), point("field_int", "a", 1, 6), point("field_int", "a", 2, 7));
+        assertEquals(List.of(-5, 7), matching("field_int", FieldFilter.in("v", List.of(-5, 7))));
+        assertEquals(List.of(6, 7), matching("field_int", FieldFilter.ne("v", -5)));
+
+        // 相差 1，转换为 DOUBLE 后相等
+        long large = (1L << 53) + 1;
+        table("field_long", DataType.INT64);
+        write(point("field_long", "a", 0, large - 1), point("field_long", "a", 1, large));
+        assertEquals(List.of(large), matching("field_long", FieldFilter.eq("v", large)));
+        assertEquals(List.of(large), matching("field_long", FieldFilter.gt("v", large - 1)));
+
+        table("field_bool", DataType.BOOLEAN);
+        write(point("field_bool", "a", 0, true), point("field_bool", "a", 1, false));
+        assertEquals(List.of(false), matching("field_bool", FieldFilter.eq("v", false)));
+        assertEquals(List.of(false), matching("field_bool", FieldFilter.ne("v", true)));
+
+        table("field_text", DataType.STRING);
+        write(point("field_text", "a", 0, "it's \\ 中文"), point("field_text", "a", 1, "b"));
+        assertEquals(List.of("it's \\ 中文"), matching("field_text", FieldFilter.eq("v", "it's \\ 中文")));
+        assertEquals(List.of("b"), matching("field_text", FieldFilter.in("v", List.of("b", "c"))));
+    }
+
+    @Test
+    void fieldFiltersIgnoreRowsWithoutTheFieldAndApplyBeforeAggregation() {
+        table("field_sparse", List.of("device"), Map.of("v", DataType.DOUBLE, "w", DataType.DOUBLE));
+        for (int second = 0; second < 4; second++) {
+            Point.Builder point = Point.builder("field_sparse").tag("device", second < 3 ? "a" : "b")
+                    .field("v", (double) second).timestamp(at(second));
+            if (second != 1) {
+                point.field("w", 10.0 * second);
+            }
+            write(point.build());
+        }
+        // 第 1 秒没有 w，不匹配任何条件
+        assertEquals(List.of(0.0, 3.0), matching("field_sparse", FieldFilter.ne("w", 20.0)));
+        QueryResult result = client.query(query("field_sparse").groupByTag("device").select(Selection.sum("v"),
+                Selection.count("v")).window(Duration.ofMinutes(1)).where(FieldFilter.lt("w", 25)).build());
+        assertEquals(List.of(List.of(T0, "a", 2.0, 2L)), values(result));
+    }
+
     @Test
     void aggregatesPerTag() {
         table("aggs", DataType.DOUBLE);
@@ -208,6 +275,42 @@ public abstract class TsdbContract {
         assertEquals(List.of(), template.saveAll(entities).failures());
         assertEquals(entities, template.find(Entity.class, new TimeRange(T0, T0.plusSeconds(60)),
                 TagFilter.eq("line", "1")));
+    }
+
+    @TsTable("wrapped")
+    public record Wrapped(Instant time, @TsColumn(name = "device_id", tag = true) String deviceId,
+                          @TsColumn(tag = true) String region, @TsColumn(name = "temp") Double temperature) {
+    }
+
+    public record WrappedAverage(Instant time, @TsColumn(name = "device_id") String deviceId,
+                                 @TsColumn(name = "avg_temp") Double average, Long samples) {
+    }
+
+    @Test
+    void queriesWithWrapper() {
+        TsdbTemplate template = new TsdbTemplate(client);
+        template.createTable(database, Wrapped.class);
+        Wrapped a0 = new Wrapped(T0, "a", "north", 1.0);
+        Wrapped a30 = new Wrapped(T0.plusSeconds(30), "a", "north", 3.0);
+        Wrapped a60 = new Wrapped(T0.plusSeconds(60), "a", "north", 5.0);
+        Wrapped b0 = new Wrapped(T0, "b", "south", 9.0);
+        assertEquals(List.of(), template.saveAll(List.of(a0, a30, a60, b0)).failures());
+        TimeRange range = new TimeRange(T0, T0.plusSeconds(120));
+
+        TsQueryWrapper<Wrapped> wrapper = new TsQueryWrapper<>(Wrapped.class).range(range)
+                .eq(false, Wrapped::region, null).in(Wrapped::deviceId, List.of("a", "x"));
+        assertEquals(List.of(a0, a30, a60), template.list(wrapper));
+        assertEquals(List.of(a30), template.list(wrapper.ne("REGION", "south").orderByTimeDesc().limit(1).offset(1)));
+
+        assertEquals(List.of(a30, a60), template.list(new TsQueryWrapper<>(Wrapped.class).range(range)
+                .eq(Wrapped::deviceId, "a").between(Wrapped::temperature, 3, 5)));
+
+        List<WrappedAverage> averages = template.list(new TsQueryWrapper<>(Wrapped.class).range(range)
+                .avg(Wrapped::temperature, WrappedAverage::average)
+                .count(Wrapped::temperature, WrappedAverage::samples)
+                .groupBy(Wrapped::deviceId).window(Duration.ofMinutes(1)), WrappedAverage.class);
+        assertEquals(Set.of(new WrappedAverage(T0, "a", 2.0, 2L), new WrappedAverage(T0.plusSeconds(60), "a", 5.0, 1L),
+                new WrappedAverage(T0, "b", 9.0, 1L)), Set.copyOf(averages));
     }
 
     @Test

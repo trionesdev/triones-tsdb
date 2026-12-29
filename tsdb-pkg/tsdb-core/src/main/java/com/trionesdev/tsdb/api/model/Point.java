@@ -40,7 +40,7 @@ public record Point(String table, Map<String, String> tags, Map<String, Object> 
         Map<String, Object> fieldCopy = new LinkedHashMap<>();
         fields.forEach((name, value) -> {
             addName(names, name);
-            fieldCopy.put(name, normalize(name, value));
+            fieldCopy.put(name, DataType.normalize(name, value));
         });
 
         tags = Collections.unmodifiableMap(tagCopy);
@@ -66,19 +66,6 @@ public record Point(String table, Map<String, String> tags, Map<String, Object> 
         if (!names.add(name.toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Duplicate or reserved column name: " + name);
         }
-    }
-
-    private static Object normalize(String name, Object value) {
-        Object result = value instanceof Byte || value instanceof Short ? ((Number) value).intValue() : value;
-        try {
-            DataType.of(result);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Field '" + name + "': " + e.getMessage(), e);
-        }
-        if ((result instanceof Double d && !Double.isFinite(d)) || (result instanceof Float f && !Float.isFinite(f))) {
-            throw new IllegalArgumentException("Field '" + name + "' must be a finite number");
-        }
-        return result;
     }
 
     public static final class Builder {

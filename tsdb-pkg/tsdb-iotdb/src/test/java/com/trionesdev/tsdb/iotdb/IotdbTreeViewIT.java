@@ -7,6 +7,7 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.QueryResult;
@@ -18,6 +19,7 @@ import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
 import com.trionesdev.tsdb.core.TsdbClients;
 import com.trionesdev.tsdb.mapping.TsColumn;
+import com.trionesdev.tsdb.mapping.TsQueryWrapper;
 import com.trionesdev.tsdb.mapping.TsTable;
 import com.trionesdev.tsdb.mapping.TsdbTemplate;
 import org.apache.iotdb.session.Session;
@@ -188,6 +190,49 @@ class IotdbTreeViewIT {
         assertEquals(Set.of("d2", "d3"), devices(TagFilter.ne("device", "d1")));
     }
 
+    /** 每行表示为“设备@秒”，没有 device 标签的设备为 null@秒。 */
+    private Set<String> matching(FieldFilter... filters) {
+        List<Row> rows = client.query(query().select("temperature").selectTag("device").where(filters).build()).rows();
+        Set<String> result = rows.stream().map(row -> row.getString("device") + "@"
+                + Duration.between(T0, row.getTime()).toSeconds()).collect(Collectors.toSet());
+        assertEquals(rows.size(), result.size(), rows.toString());
+        return result;
+    }
+
+    @Test
+    void filtersByField() {
+        assertEquals(Set.of("d1@60", "d1@180", "null@0"), matching(FieldFilter.gt("temperature", 20)));
+        assertEquals(Set.of("d1@0", "d1@60"),
+                matching(FieldFilter.ge("temperature", 20.0), FieldFilter.le("temperature", 22.0)));
+        assertEquals(Set.of("d3@0"), matching(FieldFilter.lt("temperature", 10)));
+        // 其余类型；没有该测点的设备，以及该时刻没有值的行，都不匹配
+        assertEquals(Set.of("d3@0"), matching(FieldFilter.gt("level", 1)));
+        assertEquals(Set.of("d1@0", "d3@0"), matching(FieldFilter.in("level", List.of(1, 9))));
+        assertEquals(Set.of("d1@0"), matching(FieldFilter.ne("level", 9)));
+        assertEquals(Set.of("d1@0"), matching(FieldFilter.eq("online", true)));
+        assertEquals(Set.of("d1@0"), matching(FieldFilter.eq("note", "温度 it's")));
+        // 用 FROM 改名的测点
+        assertEquals(Set.of("d1@0"), matching(FieldFilter.gt("humidity", 0.4)));
+        assertEquals(Set.of(), matching(FieldFilter.gt("humidity", 0.5)));
+    }
+
+    @Test
+    void combinesFieldAndTagFilters() {
+        TsQueryWrapper<Reading> wrapper = new TsQueryWrapper<>(Reading.class).range(RANGE)
+                .eq(Reading::region, "north").between(Reading::temperature, 10, 22);
+        assertEquals(Set.of(new Reading(T0, "north", "d1", 20.0, 1, true, "温度 it's", 0.5),
+                new Reading(T0.plusSeconds(60), "north", "d1", 22.0, null, null, null, null),
+                new Reading(T0, "north", "d2", 10.0, null, null, null, null)),
+                Set.copyOf(new TsdbTemplate(client).list(wrapper)));
+
+        // 字段条件在聚合之前生效
+        Map<String, Double> sums = new HashMap<>();
+        client.query(query().select(Selection.sum("temperature")).groupByTag("region")
+                .where(FieldFilter.lt("temperature", 25)).build())
+                .forEach(row -> sums.put(row.getString("region"), row.getDouble("sum_temperature")));
+        assertEquals(Map.of("north", 52.0, "south", 5.0), sums);
+    }
+
     @Test
     void appliesRangeOrderAndPaging() {
         QueryResult halfOpen = client.query(TsQuery.from("sensor").range(T0, T0.plusSeconds(60))
@@ -260,6 +305,9 @@ class IotdbTreeViewIT {
                 .map(row -> row.getDouble("v")).toList());
         assertTrue(rows.stream().filter(row -> "d2".equals(row.getString("device")))
                 .allMatch(row -> row.get("v") == null), rows.toString());
+        // 类型不一致的设备视为没有该字段，不匹配，也不应使查询报错
+        assertEquals(List.of("d1"), client.query(TsQuery.from("mixed").range(RANGE).select("v").selectTag("device")
+                .where(FieldFilter.gt("v", 1)).build()).rows().stream().map(row -> row.getString("device")).toList());
     }
 
     /** 视图只读：写入和删除都应被拒绝、不重试，并且不影响树模型中的数据。 */

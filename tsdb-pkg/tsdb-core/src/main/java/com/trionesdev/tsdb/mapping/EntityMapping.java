@@ -28,9 +28,9 @@ final class EntityMapping<T> {
         }
     };
 
-    private enum Role { TIME, TAG, FIELD }
+    enum Role { TIME, TAG, FIELD }
 
-    private record Property(Field field, String column, Role role) {
+    record Property(Field field, String column, Role role) {
         Object get(Object entity) {
             try {
                 return field.get(entity);
@@ -160,6 +160,48 @@ final class EntityMapping<T> {
             throw invalid("needs at least one field");
         }
         return new TableSchema(table.value(), tags, fields);
+    }
+
+    /** @throws IllegalArgumentException 没有该列 */
+    Property propertyOfColumn(String column) {
+        Property property = properties.get(column.toLowerCase(Locale.ROOT));
+        if (property == null) {
+            throw invalid("has no column '" + column + "'");
+        }
+        return property;
+    }
+
+    /** 按 getter、boolean 的 is 方法或 record 访问方法查找属性。 */
+    Property propertyOfAccessor(String method) {
+        // 先按原名查找：record 访问方法与属性同名，Lombok 也会为属性 isOnline 生成 isOnline()
+        Property property = propertyNamed(method);
+        for (String prefix : List.of("get", "is")) {
+            if (property == null && method.startsWith(prefix) && method.length() > prefix.length()) {
+                String name = method.substring(prefix.length());
+                property = propertyNamed(Character.toLowerCase(name.charAt(0)) + name.substring(1));
+                if (property == null) {
+                    // 如 getURL() 对应属性 URL
+                    property = propertyNamed(name);
+                }
+            }
+        }
+        if (property == null) {
+            throw invalid("has no mapped property for method " + method + "()");
+        }
+        return property;
+    }
+
+    private Property propertyNamed(String name) {
+        for (Property property : properties.values()) {
+            if (property.field().getName().equals(name)) {
+                return property;
+            }
+        }
+        return null;
+    }
+
+    boolean hasColumn(String column) {
+        return properties.containsKey(column.toLowerCase(Locale.ROOT));
     }
 
     /** 表结构。 */

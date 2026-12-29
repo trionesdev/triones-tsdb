@@ -4,6 +4,7 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.Selection;
 import com.trionesdev.tsdb.api.query.TagFilter;
@@ -51,7 +52,7 @@ final class IotdbSql {
 
         StringBuilder sql = new StringBuilder("SELECT ").append(String.join(", ", columns))
                 .append(" FROM ").append(table(query.database(), query.table()))
-                .append(" WHERE ").append(where(query.range(), query.filters(), precision));
+                .append(" WHERE ").append(where(query.range(), query.filters(), query.fieldFilters(), precision));
 
         int groupColumns = tags.size() + (windowed ? 1 : 0);
         if (query.isAggregated() && groupColumns > 0) {
@@ -77,7 +78,7 @@ final class IotdbSql {
 
     static String delete(DeleteRequest request, TimePrecision precision) {
         return "DELETE FROM " + table(request.database(), request.table())
-                + " WHERE " + where(request.range(), request.filters(), precision);
+                + " WHERE " + where(request.range(), request.filters(), List.of(), precision);
     }
 
     static String createTable(String database, TableSchema schema) {
@@ -100,11 +101,13 @@ final class IotdbSql {
         return expression + " AS " + identifier(selection.alias());
     }
 
-    private static String where(TimeRange range, List<TagFilter> filters, TimePrecision precision) {
+    private static String where(TimeRange range, List<TagFilter> filters, List<FieldFilter> fieldFilters,
+                                TimePrecision precision) {
         List<String> conditions = new ArrayList<>();
         conditions.add("time >= " + precision.toEpoch(range.start()));
         conditions.add("time < " + precision.toEpoch(range.end()));
         filters.forEach(filter -> conditions.add(condition(filter)));
+        fieldFilters.forEach(filter -> conditions.add(condition(filter)));
         return String.join(" AND ", conditions);
     }
 
@@ -116,6 +119,29 @@ final class IotdbSql {
             case IN -> filter.values().stream().map(value -> tag + " = " + literal(value))
                     .collect(Collectors.joining(" OR ", "(", ")"));
         };
+    }
+
+    private static String condition(FieldFilter filter) {
+        String field = identifier(filter.field());
+        String operator = switch (filter.operator()) {
+            case EQ, IN -> " = ";
+            case NE -> " <> ";
+            case GT -> " > ";
+            case GE -> " >= ";
+            case LT -> " < ";
+            case LE -> " <= ";
+        };
+        String condition = filter.values().stream().map(value -> field + operator + fieldLiteral(value))
+                .collect(Collectors.joining(" OR "));
+        return filter.values().size() == 1 ? condition : "(" + condition + ")";
+    }
+
+    private static String fieldLiteral(Object value) {
+        // 数据库按 DOUBLE 解析小数，因此要写出 FLOAT 的精确值，否则 0.1f 与 0.1 不相等
+        if (value instanceof Float number) {
+            return String.valueOf(number.doubleValue());
+        }
+        return value instanceof String text ? literal(text) : String.valueOf(value);
     }
 
     private static String ordinals(int from, int to) {

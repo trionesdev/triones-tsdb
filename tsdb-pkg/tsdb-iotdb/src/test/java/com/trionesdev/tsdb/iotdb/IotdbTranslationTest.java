@@ -2,6 +2,7 @@ package com.trionesdev.tsdb.iotdb;
 
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.Selection;
@@ -30,6 +31,18 @@ class IotdbTranslationTest {
         assertEquals("SELECT time, \"device\", \"v\" AS \"v\" FROM \"db\".\"sensor\""
                 + " WHERE time >= 1000000 AND time < 2000000 AND \"device\" = 'a'' OR ''1''=''1'"
                 + " AND (\"region\" = 'x' OR \"region\" = 'y') ORDER BY 1 DESC OFFSET 5 LIMIT 10", sql);
+    }
+
+    @Test
+    void translatesFieldFilters() {
+        String sql = IotdbSql.query(query().select("v").where(TagFilter.eq("device", "a"))
+                .where(FieldFilter.eq("s", "it's"), FieldFilter.ne("b", true), FieldFilter.gt("i", -5),
+                        FieldFilter.ge("f", 0.5f), FieldFilter.lt("d", 1e-7), FieldFilter.le("l", Long.MAX_VALUE),
+                        FieldFilter.in("i", List.of(1, 2)), FieldFilter.eq("f", 0.1f)).build(), TimePrecision.MILLISECONDS);
+        assertEquals("SELECT time, \"v\" AS \"v\" FROM \"db\".\"sensor\" WHERE time >= 1000 AND time < 2000"
+                + " AND \"device\" = 'a' AND \"s\" = 'it''s' AND \"b\" <> true AND \"i\" > -5"
+                + " AND \"f\" >= 0.5 AND \"d\" < 1.0E-7 AND \"l\" <= 9223372036854775807"
+                + " AND (\"i\" = 1 OR \"i\" = 2) AND \"f\" = 0.10000000149011612 ORDER BY 1 ASC", sql);
     }
 
     @Test

@@ -51,6 +51,7 @@ final class Validator {
     void query(TsQuery query) {
         identifier(query.table());
         filters(query.filters());
+        query.fieldFilters().forEach(filter -> identifier(filter.field()));
         query.selectTags().forEach(this::identifier);
         query.groupByTags().forEach(this::identifier);
         query.selections().forEach(selection -> {

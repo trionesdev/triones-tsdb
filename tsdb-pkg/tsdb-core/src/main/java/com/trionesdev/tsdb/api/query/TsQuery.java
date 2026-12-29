@@ -23,21 +23,24 @@ import java.util.Set;
  *   <li>limit 和 offset 作用于排序后的整个结果集，而不是每个分组。</li>
  * </ul>
  *
- * @param database    null 表示使用客户端的默认数据库
- * @param window      null 表示不按时间开窗
- * @param selectTags  原始查询附带输出的标签
- * @param groupByTags 聚合查询的分组标签
- * @param limit       null 表示不限制
+ * @param database     null 表示使用客户端的默认数据库
+ * @param filters      标签过滤条件
+ * @param fieldFilters 字段过滤条件，在聚合之前作用于原始数据
+ * @param window       null 表示不按时间开窗
+ * @param selectTags   原始查询附带输出的标签
+ * @param groupByTags  聚合查询的分组标签
+ * @param limit        null 表示不限制
  */
 public record TsQuery(String database, String table, TimeRange range, List<TagFilter> filters,
-                      List<Selection> selections, List<String> selectTags, List<String> groupByTags,
-                      Duration window, Fill fill, Order order, Integer limit, long offset) {
+                      List<FieldFilter> fieldFilters, List<Selection> selections, List<String> selectTags,
+                      List<String> groupByTags, Duration window, Fill fill, Order order, Integer limit, long offset) {
     public TsQuery {
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(range, "range");
         Objects.requireNonNull(fill, "fill");
         Objects.requireNonNull(order, "order");
         filters = List.copyOf(filters);
+        fieldFilters = List.copyOf(fieldFilters);
         selections = List.copyOf(selections);
         selectTags = List.copyOf(selectTags);
         groupByTags = List.copyOf(groupByTags);
@@ -78,12 +81,12 @@ public record TsQuery(String database, String table, TimeRange range, List<TagFi
     }
 
     public TsQuery withDatabase(String newDatabase) {
-        return new TsQuery(newDatabase, table, range, filters, selections, selectTags, groupByTags,
+        return new TsQuery(newDatabase, table, range, filters, fieldFilters, selections, selectTags, groupByTags,
                 window, fill, order, limit, offset);
     }
 
     public TsQuery withRange(TimeRange newRange) {
-        return new TsQuery(database, table, newRange, filters, selections, selectTags, groupByTags,
+        return new TsQuery(database, table, newRange, filters, fieldFilters, selections, selectTags, groupByTags,
                 window, fill, order, limit, offset);
     }
 
@@ -97,6 +100,7 @@ public record TsQuery(String database, String table, TimeRange range, List<TagFi
         private final String database;
         private final String table;
         private final List<TagFilter> filters = new ArrayList<>();
+        private final List<FieldFilter> fieldFilters = new ArrayList<>();
         private final List<Selection> selections = new ArrayList<>();
         private final List<String> selectTags = new ArrayList<>();
         private final List<String> groupByTags = new ArrayList<>();
@@ -124,6 +128,12 @@ public record TsQuery(String database, String table, TimeRange range, List<TagFi
 
         public Builder where(TagFilter... conditions) {
             filters.addAll(List.of(conditions));
+            return this;
+        }
+
+        /** 在聚合之前过滤原始数据。 */
+        public Builder where(FieldFilter... conditions) {
+            fieldFilters.addAll(List.of(conditions));
             return this;
         }
 
@@ -175,7 +185,7 @@ public record TsQuery(String database, String table, TimeRange range, List<TagFi
         }
 
         public TsQuery build() {
-            return new TsQuery(database, table, range, filters, selections, selectTags, groupByTags,
+            return new TsQuery(database, table, range, filters, fieldFilters, selections, selectTags, groupByTags,
                     window, fill, order, limit, offset);
         }
     }

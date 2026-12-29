@@ -65,6 +65,19 @@ for (Row row : rows) {
 }
 ```
 
+按字段过滤用 `FieldFilter`，可与 `TagFilter` 组合，条件之间为 AND：
+
+```java
+QueryResult hot = client.query(TsQuery.from("sensor")
+        .range(TimeRange.last(Duration.ofHours(1)))
+        .where(TagFilter.eq("device", "d1"))
+        .where(FieldFilter.gt("temperature", 30))
+        .select("temperature")
+        .build());
+```
+
+这里不检查字段的实际类型，整数字段须使用其范围内的整数。IoTDB 对整数字段与小数比较会报错，与超出 `INT32` 范围的整数比较则可能返回错误的结果。使用 `TsQueryWrapper` 时会自动检查。
+
 ### URL 参数
 
 驱动专有属性可以写在 URL 的 `?` 之后，效果与 `property(name, value)` 相同，所有驱动都支持：
@@ -145,13 +158,12 @@ WriteResult saved = template.save(new SensorData("d1", 21.5, now));   // 同样�
 TimeRange lastDay = TimeRange.last(Duration.ofDays(1));
 List<SensorData> data = template.find(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
 
-// 聚合结果映射到普通的类，按列名对应
-List<HourlyAverage> averages = template.query(template.from(SensorData.class)
+// 聚合结果映射到普通的类
+List<HourlyAverage> averages = template.list(new TsQueryWrapper<>(SensorData.class)
         .range(lastDay)
-        .select(Selection.avg("temperature").as("avgTemp"))
-        .groupByTag("device")
-        .window(Duration.ofHours(1))
-        .build(), HourlyAverage.class);
+        .avg(SensorData::temperature, HourlyAverage::avgTemp)
+        .groupBy(SensorData::device)
+        .window(Duration.ofHours(1)), HourlyAverage.class);
 ```
 
 实体类用 `@TsTable("表名")` 声明，可选 `database`。属性只有一个注解 `@TsColumn`，用它的属性区分用途：
@@ -171,6 +183,37 @@ List<HourlyAverage> averages = template.query(template.from(SensorData.class)
 - `saveAll` 中有实体不能转换时抛出异常，一个都不写入。
 - `find` 会把结果全部载入内存，数据量大时用 `template.selectFrom(...)` 加 `limit`。
 - 配合 `BatchWriter` 时用 `writer.add(template.toPoint(entity))`。
+
+### 动态查询
+
+`TsQueryWrapper` 用方法引用指定列，可以按需添加条件，用法接近 MyBatis-Plus 的 `LambdaQueryWrapper`：
+
+```java
+String device = null;                       // 来自请求参数
+List<String> devices = List.of("d1", "d2");
+boolean latestFirst = true;
+
+TsQueryWrapper<SensorData> wrapper = new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .eq(device != null, SensorData::device, device)
+        .in(!devices.isEmpty(), SensorData::device, devices)
+        .limit(100);
+if (latestFirst) {
+    wrapper.orderByTimeDesc();
+}
+List<SensorData> latest = template.list(wrapper);
+```
+
+- 必须设置时间范围。
+- 条件之间为 AND。标签和字段都支持 `eq`、`ne`、`in`；`gt`、`ge`、`lt`、`le`、`between`（包含两端）只支持数值字段，如 `.gt(SensorData::temperature, 30)`。
+- 字段条件在聚合之前过滤原始数据，不能用来过滤聚合结果。没有该字段的数据不匹配任何条件，包括 `ne`。
+- 字段的值会转换为属性的类型；整数属性遇到小数或超出范围的值时报错。浮点数有误差，应避免对其使用 `eq`、`ne`、`in`。
+- 时序数据库通常不为字段建索引，只按字段过滤会扫描时间范围内的全部数据，应同时用标签缩小范围。
+- 值为 null 或集合为空时报错，不会忽略该条件，以免漏传参数时查出全部数据。需要忽略时用第一个参数控制。条件为 false 时，值的表达式仍会先计算。
+- 聚合支持 `count`、`sum`、`avg`、`min`、`max`、`first`、`last`，第二个参数是接收结果的属性。
+- 列也可以用字符串指定，如 `.eq("device", "d1")`。这里是列名而不是属性名，且只接受实体中声明的列，可以来自外部输入。
+- 只能用方法引用（`SensorData::device`），不能写成 `x -> x.device()`。
+- 没有实体类或需要更多控制时，仍可使用 `TsQuery` 加 `template.query(query, 类型)`。
 
 ## 批量写入
 

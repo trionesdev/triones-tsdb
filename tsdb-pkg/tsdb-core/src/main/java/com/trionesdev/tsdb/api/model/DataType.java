@@ -19,4 +19,22 @@ public enum DataType {
         throw new IllegalArgumentException("Unsupported field type: "
                 + (value == null ? "null" : value.getClass().getName()));
     }
+
+    /**
+     * 校验字段值，并把 Byte、Short 转为 Integer。
+     *
+     * @throws IllegalArgumentException 值为 null、类型不受支持或不是有限的浮点数
+     */
+    public static Object normalize(String field, Object value) {
+        Object result = value instanceof Byte || value instanceof Short ? ((Number) value).intValue() : value;
+        try {
+            of(result);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Field '" + field + "': " + e.getMessage(), e);
+        }
+        if ((result instanceof Double d && !Double.isFinite(d)) || (result instanceof Float f && !Float.isFinite(f))) {
+            throw new IllegalArgumentException("Field '" + field + "' must be a finite number");
+        }
+        return result;
+    }
 }

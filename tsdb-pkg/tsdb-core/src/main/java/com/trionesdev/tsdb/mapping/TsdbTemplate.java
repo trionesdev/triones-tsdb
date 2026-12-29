@@ -82,6 +82,30 @@ public class TsdbTemplate {
         return EntityMapping.of(entity.getClass()).toPoint(entity);
     }
 
+    /** 执行查询，返回实体。只选择了部分列时，其余属性保持初始值。 */
+    public <T> List<T> list(TsQueryWrapper<T> wrapper) {
+        return list(wrapper, wrapper.entityType());
+    }
+
+    /**
+     * 执行查询并把每行转换为指定类型，用于聚合查询或只需要部分列的查询。
+     *
+     * @throws IllegalArgumentException 聚合结果在该类型中没有对应的属性
+     */
+    public <R> List<R> list(TsQueryWrapper<?> wrapper, Class<R> resultType) {
+        TsQuery query = wrapper.toQuery();
+        EntityMapping<R> mapping = EntityMapping.of(resultType);
+        if (query.isAggregated()) {
+            query.selections().forEach(selection -> {
+                if (!mapping.hasColumn(selection.alias())) {
+                    throw new IllegalArgumentException(resultType.getName()
+                            + " has no property for the aggregated column '" + selection.alias() + "'");
+                }
+            });
+        }
+        return mapping.read(client.query(query));
+    }
+
     /** 执行查询并把每行转换为指定类型，该类型不必是实体类，可以只包含聚合结果。 */
     public <T> List<T> query(TsQuery query, Class<T> resultType) {
         return EntityMapping.of(resultType).read(client.query(query));

@@ -6,6 +6,7 @@ import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Selection;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.TagFilter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
@@ -75,6 +76,17 @@ class ModelTest {
         assertThrows(IllegalArgumentException.class,
                 () -> query().select(Selection.avg("a"), Selection.avg("a")).build());
         assertEquals("avg_a", query().select(Selection.avg("a")).build().selections().get(0).alias());
+    }
+
+    @Test
+    void fieldFilterNormalizesAndRejectsInvalidValues() {
+        assertEquals(List.of(1, 2L), FieldFilter.in("v", List.of((short) 1, 2L)).values());
+        assertThrows(IllegalArgumentException.class, () -> FieldFilter.eq("v", null));
+        assertThrows(IllegalArgumentException.class, () -> FieldFilter.eq("v", T0));
+        assertThrows(IllegalArgumentException.class, () -> FieldFilter.gt("v", Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> FieldFilter.in("v", List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new FieldFilter("v", FieldFilter.Operator.LT, List.of("a")));
     }
 
     @Test

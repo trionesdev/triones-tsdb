@@ -4,6 +4,7 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
+import com.trionesdev.tsdb.api.query.FieldFilter;
 import com.trionesdev.tsdb.api.query.Fill;
 import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.Selection;
@@ -38,6 +39,18 @@ class TdengineSqlTest {
                 sql.query(query().select("V").selectTag("Device")
                         .where(TagFilter.eq("Device", "a\\' OR 1=1"), TagFilter.in("region", List.of("x", "y")))
                         .orderByTime(Order.DESC).limit(10).offset(5).build(), TimePrecision.MICROSECONDS));
+    }
+
+    @Test
+    void translatesFieldFilters() {
+        String statement = sql.query(query().select("v").where(TagFilter.eq("device", "a"))
+                .where(FieldFilter.eq("s", "it's"), FieldFilter.ne("b", true), FieldFilter.gt("i", -5),
+                        FieldFilter.ge("f", 0.5f), FieldFilter.lt("d", 1e-7), FieldFilter.le("l", Long.MAX_VALUE),
+                        FieldFilter.in("i", List.of(1, 2)), FieldFilter.eq("f", 0.1f)).build(), TimePrecision.MILLISECONDS);
+        assertEquals("SELECT `ts` AS `time`, `v` AS `v` FROM `db`.`sensor` WHERE `ts` >= 1000 AND `ts` < 2000"
+                + " AND `device` = 'a' AND `s` = 'it\\'s' AND `b` <> true AND `i` > -5"
+                + " AND `f` >= 0.5 AND `d` < 1.0E-7 AND `l` <= 9223372036854775807"
+                + " AND (`i` = 1 OR `i` = 2) AND `f` = 0.10000000149011612 ORDER BY `time` ASC", statement);
     }
 
     @Test
