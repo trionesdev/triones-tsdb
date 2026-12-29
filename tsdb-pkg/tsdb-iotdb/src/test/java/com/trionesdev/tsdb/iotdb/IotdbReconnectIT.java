@@ -6,6 +6,7 @@ import com.trionesdev.tsdb.api.exception.TsdbException;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.query.Selection;
 import com.trionesdev.tsdb.api.query.TsQuery;
+import com.trionesdev.tsdb.core.TcpProxy;
 import com.trionesdev.tsdb.core.TsdbClients;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

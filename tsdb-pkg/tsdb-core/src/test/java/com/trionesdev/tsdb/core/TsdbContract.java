@@ -358,6 +358,10 @@ public abstract class TsdbContract {
         write(Point.builder("sparse").tag("device", "a").field("x", 1).timestamp(T0).build(),
                 Point.builder("sparse").tag("device", "a").field("y", 2).timestamp(T0).build());
         assertEquals(List.of(List.of(T0, 1, 2)), values(client.query(query("sparse").select("x", "y").build())));
+
+        // 分多次写入：只覆盖写入的字段，保留其余字段
+        write(Point.builder("sparse").tag("device", "a").field("x", 3).timestamp(T0).build());
+        assertEquals(List.of(List.of(T0, 3, 2)), values(client.query(query("sparse").select("x", "y").build())));
     }
 
     @Test

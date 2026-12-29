@@ -14,7 +14,7 @@
     <modules>
         <module>tsdb-core</module>
         <module>tsdb-iotdb</module>
-        <module>tsdb-influxdb</module>
+        <module>tsdb-influxdb3</module>
         <module>tsdb-tdengine</module>
         <module>tsdb-spring-boot-starter</module>
     </modules>

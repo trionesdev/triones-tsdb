@@ -2,8 +2,6 @@
 
 [tsdb](../../README.md) 的 TDengine 3.x 驱动，通过 taosAdapter 的 WebSocket 连接，不需要安装 TDengine 本地客户端。客户端版本为 `taos-jdbcdriver 3.10.1`。
 
-> **尚未在真实 TDengine 上验证。** 目前只通过了离线测试，SQL 依据官方文档编写。用于生产前请先运行下文的真实数据库测试。
-
 ## 使用
 
 ```xml
@@ -70,6 +68,7 @@ client.schema().createTable("factory", new TableSchema("sensor",
 
 - **部分失败**：TDengine 的 INSERT 整条成功或失败，驱动会二分查找出错的点并写入其余的点。查找次数有上限，坏点很多时，个别正常的点可能一并报告失败，以 `WriteResult` 为准。
 - **没有标签的点**会逐个报告失败。
+- **重复写入**：同一时间线、同一时间戳再次写入时，只覆盖这次写入的字段，保留其他字段。
 - **时间精度**：由各数据库建库时决定，驱动自动读取。`createDatabase` 使用服务端默认精度，需要其他精度时用 `nativeQuery` 建库。
 - **窗口**：TDengine 要求不短于 10 毫秒。
 - **元数据**：`listTables` 只列出超级表；`describeTable` 遇到接口无法表示的字段类型时抛出异常。
@@ -88,8 +87,9 @@ mvn test -pl tsdb-pkg/tsdb-tdengine -am "-Dtest=Tdengine*IT" "-Dsurefire.failIfN
 
 测试只使用自己新建的 `tsdb_it_` 开头的随机名数据库，结束后删除，账号需要有建库和删库权限。
 
-需要重点确认：
+尚未验证：
 
-- 同一时间线、同一时间戳分两次写入不同字段时，是合并还是把未写的字段置空。
-- 窗口填充的边界。
+- 时间范围首尾没有数据的窗口如何填充。
 - 向整数字段写入小数时，是报错还是取整。
+- 断线恢复：测试见 `TdengineReconnectIT`，尚未运行。
+- 集群、微秒和纳秒精度。

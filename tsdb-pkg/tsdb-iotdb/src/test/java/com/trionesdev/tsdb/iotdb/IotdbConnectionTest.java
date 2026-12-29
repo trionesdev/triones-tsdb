@@ -5,6 +5,7 @@ import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.api.exception.TsdbException;
 import com.trionesdev.tsdb.core.ClientOptions;
 import com.trionesdev.tsdb.core.RetryPolicy;
+import com.trionesdev.tsdb.core.TcpProxy;
 import com.trionesdev.tsdb.core.TsdbClients;
 import org.apache.iotdb.common.rpc.thrift.TSStatus;
 import org.apache.iotdb.rpc.StatementExecutionException;
