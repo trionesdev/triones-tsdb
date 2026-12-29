@@ -1,0 +1,95 @@
+# tsdb-spring-boot-starter
+
+[tsdb](../../README.md) 的 Spring Boot 自动配置，基于 Spring Boot 3.5，需要 Java 17。所有数据库共用这一个 starter，由 `tsdb.driver` 决定使用哪个驱动。
+
+## 使用
+
+starter 不包含任何驱动，需同时引入所用数据库的驱动：
+
+```xml
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>com.trionesdev.tsdb</groupId>
+            <artifactId>tsdb-dependencies</artifactId>
+            <version>1.0-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>com.trionesdev.tsdb</groupId>
+        <artifactId>tsdb-spring-boot-starter</artifactId>
+    </dependency>
+    <!-- 使用 TDengine 时换成 tsdb-tdengine -->
+    <dependency>
+        <groupId>com.trionesdev.tsdb</groupId>
+        <artifactId>tsdb-iotdb</artifactId>
+    </dependency>
+</dependencies>
+```
+
+```yaml
+triones:
+    tsdb:
+      driver: iotdb
+      url: 127.0.0.1:6667
+      username: ${TSDB_USERNAME}
+      password: ${TSDB_PASSWORD}
+      database: factory
+```
+
+然后直接注入 `TsdbClient`：
+
+```java
+@Service
+public class SensorService {
+    private final TsdbClient client;
+
+    public SensorService(TsdbClient client) {
+        this.client = client;
+    }
+}
+```
+
+应用停止时会自动关闭客户端。
+
+## 配置
+
+| 配置 | 默认值 | 说明 |
+|---|---|---|
+| `tsdb.driver` | | 驱动名称或完整类名；未设置时不创建客户端 |
+| `tsdb.url` | | 服务地址，设置了 `tsdb.driver` 时必填 |
+| `tsdb.username` / `tsdb.password` | | 用户名和密码 |
+| `tsdb.token` | | 访问令牌，仅部分驱动支持 |
+| `tsdb.database` | | 默认数据库，不会自动创建 |
+| `tsdb.connect-timeout` | `10s` | 连接超时 |
+| `tsdb.request-timeout` | `30s` | 请求超时 |
+| `tsdb.max-pool-size` | `8` | 每个连接池的最大连接数 |
+| `tsdb.properties.*` | | 驱动专有属性，见各驱动的 README |
+
+驱动专有属性示例：
+
+```yaml
+tsdb:
+  properties:
+    cluster.discovery: false
+```
+
+启动时不会连接数据库，地址或密码错误要到首次操作时才会报告。
+
+## 定制
+
+调整分批、重试等行为时，声明一个 `ClientOptions` Bean：
+
+```java
+@Bean
+ClientOptions tsdbClientOptions() {
+    return ClientOptions.DEFAULT.withMaxBatchSize(5000);
+}
+```
+
+自己声明了 `TsdbClient` Bean 时，自动配置不再生效。需要连接多个数据库时，所有客户端都要自己声明，并用 `@Qualifier` 区分。

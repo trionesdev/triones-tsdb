@@ -8,8 +8,12 @@
 | [`tsdb-pkg/tsdb-iotdb`](tsdb-pkg/tsdb-iotdb/README.md) | Apache IoTDB 2.x（表模型）驱动 | 已在真实数据库上验证 |
 | [`tsdb-pkg/tsdb-tdengine`](tsdb-pkg/tsdb-tdengine/README.md) | TDengine 3.x 驱动 | 仅通过离线测试，尚未在真实数据库上验证 |
 | `tsdb-pkg/tsdb-influxdb` | InfluxDB 驱动 | 未实现 |
+| [`tsdb-pkg/tsdb-spring-boot-starter`](tsdb-pkg/tsdb-spring-boot-starter/README.md) | Spring Boot 3.5 自动配置，各数据库共用 | 可用 |
+| `tsdb-dependencies` | 统一管理各模块版本的 BOM | 可用 |
 
 ## 快速开始
+
+Spring Boot 项目请直接看 [starter 的 README](tsdb-pkg/tsdb-spring-boot-starter/README.md)。
 
 先在本仓库执行 `mvn install`，再引入所需的驱动，它会带入 `tsdb-core`：
 

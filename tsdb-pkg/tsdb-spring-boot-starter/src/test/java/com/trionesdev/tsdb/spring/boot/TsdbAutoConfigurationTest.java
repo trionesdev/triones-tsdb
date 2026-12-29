@@ -1,0 +1,134 @@
+package com.trionesdev.tsdb.spring.boot;
+
+import com.trionesdev.tsdb.api.TsdbClient;
+import com.trionesdev.tsdb.api.TsdbConfig;
+import com.trionesdev.tsdb.api.model.Point;
+import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.core.ClientOptions;
+import com.trionesdev.tsdb.core.FakeDriver;
+import com.trionesdev.tsdb.core.TsdbClients;
+import com.trionesdev.tsdb.spi.TsdbDriver;
+import com.trionesdev.tsdb.spi.TsdbDriverProvider;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TsdbAutoConfigurationTest {
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(TsdbAutoConfiguration.class));
+    private final ApplicationContextRunner configured = runner.withPropertyValues(
+            "tsdb.driver=" + RecordingProvider.class.getName(), "tsdb.url=localhost:1");
+
+    @Test
+    void bindsAllPropertiesAndClosesClient() {
+        RecordingDriver[] driver = new RecordingDriver[1];
+        configured.withPropertyValues("tsdb.username=u", "tsdb.password=p", "tsdb.token=t", "tsdb.database=factory",
+                "tsdb.connect-timeout=2s", "tsdb.request-timeout=5s", "tsdb.max-pool-size=16",
+                "tsdb.properties.cluster.discovery=true", "tsdb.properties.string.length=64").run(context -> {
+            driver[0] = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class);
+            TsdbConfig config = driver[0].config;
+            assertThat(config.getUrl()).isEqualTo("localhost:1");
+            assertThat(config.getUsername()).isEqualTo("u");
+            assertThat(config.getPassword()).isEqualTo("p");
+            assertThat(config.getToken()).isEqualTo("t");
+            assertThat(config.getDatabase()).isEqualTo("factory");
+            assertThat(config.getConnectTimeout()).isEqualTo(Duration.ofSeconds(2));
+            assertThat(config.getRequestTimeout()).isEqualTo(Duration.ofSeconds(5));
+            assertThat(config.getMaxPoolSize()).isEqualTo(16);
+            assertThat(config.getProperties())
+                    .isEqualTo(Map.of("cluster.discovery", "true", "string.length", "64"));
+            assertThat(driver[0].closed).isFalse();
+        });
+        assertThat(driver[0].closed).isTrue();
+    }
+
+    @Test
+    void keepsCoreDefaults() {
+        configured.run(context -> {
+            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class).config;
+            assertThat(config.getMaxPoolSize()).isEqualTo(8);
+            assertThat(config.getConnectTimeout()).isEqualTo(Duration.ofSeconds(10));
+        });
+    }
+
+    @Test
+    void doesNothingWithoutDriver() {
+        runner.run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(TsdbClient.class));
+    }
+
+    @Test
+    void backsOffWhenUserDefinesClient() {
+        TsdbClient own = TsdbClients.create(new FakeDriver(),
+                TsdbConfig.builder().driver("fake").url("x").build(), ClientOptions.DEFAULT);
+        configured.withBean("own", TsdbClient.class, () -> own)
+                .run(context -> assertThat(context).getBean(TsdbClient.class).isSameAs(own));
+    }
+
+    @Test
+    void usesClientOptionsBean() {
+        configured.withPropertyValues("tsdb.database=factory")
+                .withBean(ClientOptions.class, () -> ClientOptions.DEFAULT.withMaxBatchSize(1)).run(context -> {
+            TsdbClient client = context.getBean(TsdbClient.class);
+            client.write(List.of(point(0), point(1), point(2)));
+            assertThat(client.unwrap(RecordingDriver.class).writeCount).isEqualTo(3);
+        });
+    }
+
+    @Test
+    void reportsConfigurationErrors() {
+        runner.withPropertyValues("tsdb.driver=nope", "tsdb.url=x").run(context ->
+                assertThat(context).getFailure().rootCause().hasMessageContaining("No tsdb driver").hasMessageContaining("nope"));
+        runner.withPropertyValues("tsdb.driver=fake").run(context ->
+                assertThat(context).getFailure().rootCause().hasMessageContaining("tsdb.url"));
+    }
+
+    private static Point point(int second) {
+        return Point.builder("sensor").tag("device", "a").field("v", 1)
+                .timestamp(Instant.ofEpochSecond(second)).build();
+    }
+
+    public static class RecordingProvider implements TsdbDriverProvider {
+        @Override
+        public String name() {
+            return "recording";
+        }
+
+        @Override
+        public TsdbDriver create(TsdbConfig config) {
+            return new RecordingDriver(config);
+        }
+    }
+
+    static class RecordingDriver extends FakeDriver {
+        private final TsdbConfig config;
+        private int writeCount;
+        private boolean closed;
+
+        RecordingDriver(TsdbConfig config) {
+            this.config = config;
+        }
+
+        @Override
+        public WriteResult write(String database, List<Point> points) {
+            writeCount++;
+            return super.write(database, points);
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> type) {
+            return type.cast(this);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+}
