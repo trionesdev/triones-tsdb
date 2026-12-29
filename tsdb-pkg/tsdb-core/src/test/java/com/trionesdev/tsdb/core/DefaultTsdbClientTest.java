@@ -54,6 +54,46 @@ class DefaultTsdbClientTest {
                 .getMessage().contains("fake"));
     }
 
+    private static TsdbClient createByClass(Class<?> type) {
+        return TsdbClients.create(TsdbConfig.builder().driver(type.getName()).url("x").build());
+    }
+
+    @Test
+    void loadsUnregisteredDriverByClassName() {
+        try (TsdbClient loaded = createByClass(UnregisteredProvider.class)) {
+            assertNotNull(loaded.unwrap(FakeDriver.class));
+        }
+        // 上下文类加载器看不到驱动时，改用 core 自身的类加载器
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(ClassLoader.getPlatformClassLoader());
+        try (TsdbClient loaded = createByClass(UnregisteredProvider.class)) {
+            assertNotNull(loaded.unwrap(FakeDriver.class));
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+    }
+
+    @Test
+    void rejectsClassesThatCannotBeDrivers() {
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> createByClass(String.class))
+                .getMessage().contains("does not implement"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> createByClass(NoDefaultConstructor.class))
+                .getMessage().contains("constructor"));
+    }
+
+    public static class UnregisteredProvider extends FakeDriver.Provider {
+        @Override
+        public String name() {
+            return "unregistered";
+        }
+    }
+
+    public static class NoDefaultConstructor extends UnregisteredProvider {
+        public NoDefaultConstructor(String argument) {
+        }
+    }
+
     @Test
     void splitsBatches() {
         assertTrue(client.write(points(5)).isSuccess());
