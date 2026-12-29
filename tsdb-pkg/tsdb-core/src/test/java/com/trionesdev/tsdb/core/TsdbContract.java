@@ -332,6 +332,9 @@ public abstract class TsdbContract {
                          Double temperature, Boolean online, Instant time) {
     }
 
+    public record EntityCount(String device, Long samples) {
+    }
+
     @Test
     void savesAndFindsEntities() {
         TsdbTemplate template = new TsdbTemplate(client);
@@ -341,6 +344,8 @@ public abstract class TsdbContract {
         assertEquals(List.of(), template.saveAll(entities).failures());
         assertEquals(entities, template.find(Entity.class, new TimeRange(T0, T0.plusSeconds(60)),
                 TagFilter.eq("line", "1")));
+        assertEquals(List.of(new EntityCount("a", 2L)), template.nativeQuery(
+                "SELECT device, COUNT(online) AS samples FROM entities GROUP BY device", EntityCount.class));
     }
 
     @TsTable("wrapped")

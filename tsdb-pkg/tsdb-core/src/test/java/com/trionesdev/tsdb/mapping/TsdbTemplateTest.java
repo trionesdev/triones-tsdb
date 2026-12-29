@@ -133,6 +133,26 @@ class TsdbTemplateTest {
     }
 
     @Test
+    void mapsNativeQueryResults() {
+        driver.result = QueryResult.of(List.of("device", "TOTAL"), List.of(List.of("d1", 5), List.of("d2", 6L)));
+        List<Meter> expected = List.of(new Meter(null, "d1", 5L, null), new Meter(null, "d2", 6L, null));
+        assertEquals(expected, template.nativeQuery("SELECT 1", Meter.class));
+        assertEquals("main", driver.database);
+        assertEquals("SELECT 1", driver.statement);
+
+        assertEquals(expected, template.nativeQuery("another", "SELECT 2", Meter.class));
+        assertEquals("another", driver.database);
+
+        driver.result = QueryResult.empty();
+        assertEquals(List.of(), template.nativeQuery("SELECT 1", Meter.class));
+
+        // 类型不合法时不执行语句
+        driver.statement = null;
+        assertThrows(IllegalArgumentException.class, () -> template.nativeQuery("SELECT 1", BadType.class));
+        assertNull(driver.statement);
+    }
+
+    @Test
     void refusesLossyOrMissingValues() {
         TsQuery query = template.from(Meter.class).range(RANGE).select("total").build();
         List<String> columns = List.of("time", "avgTemp", "count");
@@ -196,6 +216,7 @@ class TsdbTemplateTest {
         private String database;
         private List<Point> points;
         private TsQuery query;
+        private String statement;
         private QueryResult result = QueryResult.empty();
 
         @Override
@@ -208,6 +229,13 @@ class TsdbTemplateTest {
         @Override
         public QueryResult query(TsQuery query) {
             this.query = query;
+            return result;
+        }
+
+        @Override
+        public QueryResult nativeQuery(String database, String statement) {
+            this.database = database;
+            this.statement = statement;
             return result;
         }
     }

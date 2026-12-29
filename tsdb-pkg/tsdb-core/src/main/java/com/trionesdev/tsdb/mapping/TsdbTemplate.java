@@ -125,6 +125,22 @@ public class TsdbTemplate {
         return client.query(query).toMaps();
     }
 
+    /** 在客户端的默认数据库上执行原生查询，见 {@link #nativeQuery(String, String, Class)}。 */
+    public <T> List<T> nativeQuery(String statement, Class<T> resultType) {
+        return nativeQuery(null, statement, resultType);
+    }
+
+    /**
+     * 执行原生查询并把每行转换为指定类型，该类型不必是实体类。语句原样执行，不要拼接不可信的输入。
+     *
+     * <p>按结果的列名对应属性，没有对应列的属性保持初始值，因此列名不同时须在语句中用 AS 起别名。
+     *
+     * @param database 为 null 时使用客户端的默认数据库；不使用结果类型的 {@link TsTable} 指定的数据库
+     */
+    public <T> List<T> nativeQuery(String database, String statement, Class<T> resultType) {
+        return EntityMapping.of(resultType).read(client.nativeQuery(database, statement));
+    }
+
     /** 查询时间范围内的全部实体，按时间升序。结果全部载入内存，数据量大时请用 {@link #selectFrom} 加 limit。 */
     public <T> List<T> find(Class<T> entityType, TimeRange range, TagFilter... filters) {
         return query(selectFrom(entityType).range(range).where(filters).build(), entityType);

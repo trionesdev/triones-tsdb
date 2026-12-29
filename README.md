@@ -266,6 +266,23 @@ List<Map<String, Object>> maps = template.listMaps(new TsQueryWrapper<>(SensorDa
 
 使用 `TsQuery` 时对应的方法是 `template.queryMaps(query)`。键是列名而不是属性名；值是数据库返回的类型，不会转换为实体属性的类型，例如枚举是字符串，标签都是字符串。
 
+### 原生 SQL
+
+统一接口表达不了的查询，可以直接写数据库自己的 SQL，结果按列名映射到实体或普通类：
+
+```java
+public record DeviceCount(String device, Long samples) {
+}
+
+List<DeviceCount> counts = template.nativeQuery(
+        "SELECT device, COUNT(temperature) AS samples FROM sensor GROUP BY device", DeviceCount.class);
+```
+
+- 默认在客户端的默认数据库上执行，也可以指定：`template.nativeQuery("factory", sql, 类型)`。不使用结果类的 `@TsTable` 中的数据库。
+- 列名须与属性的列名一致（忽略大小写），不一致时用 `AS` 起别名。没有对应列的属性为空，不会报错。TDengine 由驱动创建的表，时间列名为 `ts`，要映射到 `time` 须写成 ``SELECT ts AS `time` ``。
+- 语句原样执行，没有参数绑定，**不要拼接不可信的输入**。失败时不会自动重试。
+- 需要 `Map` 时用 `client.nativeQuery(sql).toMaps()`。
+
 ## 批量写入
 
 `BatchWriter` 在后台攒批写入，缓冲区满时 `add` 会阻塞。缓冲只在内存中，进程崩溃会丢失未写入的点。应先关闭它，再关闭客户端。
