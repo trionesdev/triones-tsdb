@@ -57,6 +57,11 @@ public final class QueryResult implements Iterable<Row> {
         return rows;
     }
 
+    /** 把每一行转为 Map，见 {@link Row#toMap()}。返回的列表不可修改。 */
+    public List<Map<String, Object>> toMaps() {
+        return rows.stream().map(Row::toMap).toList();
+    }
+
     public boolean isEmpty() {
         return rows.isEmpty();
     }

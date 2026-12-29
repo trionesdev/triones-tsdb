@@ -12,6 +12,7 @@ import com.trionesdev.tsdb.api.schema.TableSchema;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -109,6 +110,19 @@ public class TsdbTemplate {
     /** 执行查询并把每行转换为指定类型，该类型不必是实体类，可以只包含聚合结果。 */
     public <T> List<T> query(TsQuery query, Class<T> resultType) {
         return EntityMapping.of(resultType).read(client.query(query));
+    }
+
+    /**
+     * 执行查询并把每行转换为 Map，用于列不固定或不想为结果定义类的查询。键是列名而不是属性名；
+     * 值是数据库返回的类型，不转换为属性的类型，见 {@link com.trionesdev.tsdb.api.query.Row#toMap()}。
+     */
+    public List<Map<String, Object>> listMaps(TsQueryWrapper<?> wrapper) {
+        return queryMaps(wrapper.toQuery());
+    }
+
+    /** 执行查询并把每行转换为 Map，见 {@link #listMaps}。 */
+    public List<Map<String, Object>> queryMaps(TsQuery query) {
+        return client.query(query).toMaps();
     }
 
     /** 查询时间范围内的全部实体，按时间升序。结果全部载入内存，数据量大时请用 {@link #selectFrom} 加 limit。 */

@@ -65,14 +65,16 @@ for (Row row : rows) {
 }
 ```
 
-做通用表格或导出等事先不知道有哪些列时，用 `columns()` 取得各列的名称和类型，用 `toMap()` 把一行转为 `Map`：
+做通用表格或导出等事先不知道有哪些列时，用 `columns()` 取得各列的名称和类型，用 `toMaps()` 把结果转为 `Map` 列表（单行用 `row.toMap()`）：
 
 ```java
 for (Column column : rows.columns()) {
     System.out.println(column.name() + " " + column.type());
 }
-List<Map<String, Object>> maps = rows.rows().stream().map(Row::toMap).toList();
+List<Map<String, Object>> maps = rows.toMaps();
 ```
+
+`Map` 的键是列名，顺序与列相同，值可能为 `null`，时间列是 `Instant`。`Map` 不可修改。
 
 类型为 `UNKNOWN` 表示数据库没有提供类型，或是接口无法表示的类型。InfluxDB 3 的字段类型由值推断，全为空的列是 `UNKNOWN`。
 
@@ -249,6 +251,20 @@ List<SensorData> latest = template.list(wrapper);
 - 列也可以用字符串指定，如 `.eq("device", "d1")`。这里是列名而不是属性名，且只接受实体中声明的列，可以来自外部输入。
 - 只能用方法引用（`SensorData::device`），不能写成 `x -> x.device()`。
 - 没有实体类或需要更多控制时，仍可使用 `TsQuery` 加 `template.query(query, 类型)`。
+
+### 返回 Map
+
+列不固定，或不想为结果定义类时，用 `listMaps` 代替 `list`。聚合结果的列名用字符串指定：
+
+```java
+List<Map<String, Object>> maps = template.listMaps(new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .aggregate(Aggregation.AVG, "temperature", "avg_temp")
+        .groupBy(SensorData::device)
+        .window(Duration.ofHours(1)));
+```
+
+使用 `TsQuery` 时对应的方法是 `template.queryMaps(query)`。键是列名而不是属性名；值是数据库返回的类型，不会转换为实体属性的类型，例如枚举是字符串，标签都是字符串。
 
 ## 批量写入
 

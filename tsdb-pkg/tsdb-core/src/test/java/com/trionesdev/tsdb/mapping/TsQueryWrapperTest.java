@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -242,5 +243,12 @@ class TsQueryWrapperTest {
         rejects("avg_temp", () -> template.list(average, Meter.class));
         rejects("avg_temp", () -> template.list(average));
         assertEquals(2, queries.size());
+
+        // Map 不需要对应的属性，键是列名
+        List<Map<String, Object>> maps = List.of(Map.of("time", T0, "device_id", "d1", "avg_temp", 1.5));
+        assertEquals(maps, template.listMaps(average));
+        assertEquals(maps, template.queryMaps(average.toQuery()));
+        assertEquals(queries.get(1), queries.get(2));
+        assertEquals(queries.get(1), queries.get(3));
     }
 }

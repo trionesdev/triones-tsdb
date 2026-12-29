@@ -127,6 +127,18 @@ class ModelTest {
     }
 
     @Test
+    void resultToMapsKeepsRowOrder() {
+        List<Map<String, Object>> maps = QueryResult.of(List.of("time", "v"),
+                List.of(List.of(T0, 1.5), Arrays.asList(T0.plusSeconds(1), null))).toMaps();
+        assertEquals(2, maps.size());
+        assertEquals(Map.of("time", T0, "v", 1.5), maps.get(0));
+        assertEquals(T0.plusSeconds(1), maps.get(1).get("time"));
+        assertTrue(maps.get(1).containsKey("v"));
+        assertNull(maps.get(1).get("v"));
+        assertEquals(List.of(), QueryResult.empty().toMaps());
+    }
+
+    @Test
     void configToStringHidesSecrets() {
         String text = TsdbConfig.builder().driver("x").url("jdbc:x://root:s3cret@h?secret=s3cret").password("s3cret")
                 .token("s3cret").property("key", "s3cret").build().toString();

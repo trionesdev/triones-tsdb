@@ -9,6 +9,7 @@ import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.TimePrecision;
 import com.trionesdev.tsdb.api.model.WriteFailure;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Aggregation;
 import com.trionesdev.tsdb.api.query.Column;
 import com.trionesdev.tsdb.api.query.ColumnType;
 import com.trionesdev.tsdb.api.query.DeleteRequest;
@@ -376,6 +377,11 @@ public abstract class TsdbContract {
                 .groupBy(Wrapped::deviceId).window(Duration.ofMinutes(1)), WrappedAverage.class);
         assertEquals(Set.of(new WrappedAverage(T0, "a", 2.0, 2L), new WrappedAverage(T0.plusSeconds(60), "a", 5.0, 1L),
                 new WrappedAverage(T0, "b", 9.0, 1L)), Set.copyOf(averages));
+
+        assertEquals(List.of(Map.of("time", T0, "device_id", "b", "max_temp", 9.0)),
+                template.listMaps(new TsQueryWrapper<>(Wrapped.class).range(range).eq(Wrapped::deviceId, "b")
+                        .aggregate(Aggregation.MAX, "temp", "max_temp").groupBy(Wrapped::deviceId)
+                        .window(Duration.ofMinutes(1))));
     }
 
     @Test
