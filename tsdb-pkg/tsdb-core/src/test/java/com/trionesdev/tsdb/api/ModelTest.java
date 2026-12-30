@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 
@@ -53,6 +54,44 @@ class ModelTest {
         assertThrows(IllegalArgumentException.class, () -> point().field("Time", 1).build());
         assertThrows(IllegalArgumentException.class, () -> point().tag("id", "x").field("ID", 1).build());
         assertThrows(IllegalArgumentException.class, () -> point().tag("id", null).field("a", 1).build());
+    }
+
+    @Test
+    void tagsAndFieldsMergeWithExistingOnes() {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("a", 2);
+        fields.put("b", 1.5);
+        fields.put("c", null);
+        Map<String, Integer> integers = Map.of("d", 3);
+        Point point = point().tag("device", "d1").tags(Map.of("device", "d2", "region", "east"))
+                .field("a", 1).fields(fields).fields(integers).field("b", "2.5", DataType.DOUBLE).build();
+        assertEquals(Map.of("device", "d2", "region", "east"), point.tags());
+        assertEquals(Map.of("a", 2, "b", 2.5, "d", 3), point.fields());
+
+        // 之后修改传入的 Map 不影响数据点
+        fields.put("a", 9);
+        assertEquals(2, point.fields().get("a"));
+
+        Map<String, String> missing = new HashMap<>();
+        missing.put("device", null);
+        assertThrows(IllegalArgumentException.class, () -> point().tags(missing).field("a", 1).build());
+    }
+
+    @Test
+    void fieldsConvertToTheGivenTypes() {
+        Map<String, Object> values = new HashMap<>();
+        values.put("temperature", 21);
+        values.put("Count", "42");
+        values.put("online", true);
+        values.put("missing", null);
+        Map<String, DataType> types = Map.of("temperature", DataType.DOUBLE, "count", DataType.INT64,
+                "missing", DataType.DOUBLE, "unused", DataType.STRING);
+        assertEquals(Map.of("temperature", 21.0, "Count", 42L, "online", true),
+                point().fields(values, types).build().fields());
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> point().fields(Map.of("a", "x"), Map.of("a", DataType.INT32))).getMessage();
+        assertTrue(message.startsWith("Field 'a'"), message);
     }
 
     @Test

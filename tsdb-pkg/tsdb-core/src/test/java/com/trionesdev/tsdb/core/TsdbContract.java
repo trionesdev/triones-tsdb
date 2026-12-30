@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -345,6 +346,11 @@ public abstract class TsdbContract {
         assertEquals(List.of(), template.saveAll(entities).failures());
         assertEquals(entities, template.find(Entity.class, new TimeRange(T0, T0.plusSeconds(60)),
                 TagFilter.eq("line", "1")));
+        TimeRange minute = new TimeRange(T0, T0.plusSeconds(60));
+        assertEquals(Optional.of(entities.get(1)), template.findLast(Entity.class, minute, TagFilter.eq("device", "a")));
+        assertEquals(Optional.of(entities.get(0)),
+                template.findLast(Entity.class, minute, FieldFilter.gt("temperature", 1)));
+        assertEquals(Optional.empty(), template.findLast(Entity.class, minute, TagFilter.eq("device", "none")));
         assertEquals(List.of(new EntityCount("a", 2L)), template.nativeQuery(
                 "SELECT device, COUNT(online) AS samples FROM entities GROUP BY device", EntityCount.class));
     }

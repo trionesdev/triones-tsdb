@@ -4,6 +4,7 @@ import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteResult;
+import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.Selection;
 import com.trionesdev.tsdb.api.query.TagFilter;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +103,22 @@ class TsdbTemplateTest {
         assertTrue(message.startsWith("Entity 1:"), message);
         assertThrows(IllegalArgumentException.class, () -> template.save(new Meter(T0, "d", null, null)));
         assertNull(driver.points);
+    }
+
+    @Test
+    void findsLastEntity() {
+        driver.result = QueryResult.of(List.of("time", "device_id", "level"), List.of(List.of(T0, "d1", 4)));
+        TagFilter filter = TagFilter.eq("device_id", "d1");
+        Sensor last = template.findLast(Sensor.class, RANGE, filter, TagFilter.eq(false, "line", null)).orElseThrow();
+        assertEquals("d1", ((Base) last).device);
+        assertEquals(template.selectFrom(Sensor.class).range(RANGE).where(filter).orderByTime(Order.DESC).limit(1)
+                .build().selections(), driver.query.selections());
+        assertEquals(List.of(filter), driver.query.filters());
+        assertEquals(Order.DESC, driver.query.order());
+        assertEquals(1, driver.query.limit());
+
+        driver.result = QueryResult.empty();
+        assertEquals(Optional.empty(), template.findLast(Sensor.class, RANGE));
     }
 
     @Test

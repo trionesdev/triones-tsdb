@@ -128,6 +128,21 @@ if (!result.isSuccess()) {
 
 写入可能部分成功，**个别点失败时不抛异常，必须检查返回值**。`failure.index()` 是该点在列表中的下标，`failure.retryable()` 表示稍后重试是否可能成功。点数很多时会自动分批。
 
+标签和字段已经在 `Map` 中时，用 `tags` 和 `fields` 一次添加，也可以和 `tag`、`field` 混用：
+
+```java
+Map<String, String> tags = Map.of("device", "d1", "region", "east");
+Map<String, Object> fields = Map.of("temperature", 21.5, "online", true);
+Point fromMaps = Point.builder("sensor")
+        .tags(tags)
+        .fields(fields)
+        .field("humidity", 60.0)
+        .timestamp(Instant.now().truncatedTo(ChronoUnit.MILLIS))
+        .build();
+```
+
+同名时后添加的覆盖先添加的。值为 null 的字段会被忽略，值为 null 或空字符串的标签会报错。
+
 字段类型默认由值的 Java 类型决定，如 `21` 是 `INT32`，`21.5` 是 `DOUBLE`。值的类型不固定时（如来自 JSON 或设备报文），应指定类型，避免与列的类型冲突，或自动建出类型错误的列：
 
 ```java
@@ -138,6 +153,20 @@ Point typed = Point.builder("sensor")
         .timestamp(Instant.now().truncatedTo(ChronoUnit.MILLIS))
         .build();
 ```
+
+批量添加时，把各字段的类型作为 `fields` 的第二个参数传入：
+
+```java
+Map<String, DataType> types = Map.of("temperature", DataType.DOUBLE, "count", DataType.INT64);
+Map<String, Object> payload = Map.of("temperature", 21, "count", "42", "online", true);
+Point typedFields = Point.builder("sensor")
+        .tag("device", "d1")
+        .fields(payload, types)                         // online 没有指定类型，由值决定
+        .timestamp(Instant.now().truncatedTo(ChronoUnit.MILLIS))
+        .build();
+```
+
+`types` 中的字段名忽略大小写，多出的字段会被忽略，因此可以直接传入表结构的 `TableSchema.fields()`。
 
 - 转为整数时，值有小数部分或超出范围会报错，不会截断；转为浮点数时可能损失精度。
 - `BOOLEAN` 只接受布尔值和 `"true"`、`"false"`，不接受 0 和 1。
@@ -320,6 +349,7 @@ public class SensorService {
 | `createTable(实体类)` / `createTable(数据库, 实体类)` | 按实体建表，前者要求 `@TsTable` 指定了数据库 |
 | `save(实体)` / `saveAll(集合)` | 写入，返回 `WriteResult` |
 | `find(实体类, 时间范围, 条件...)` | 查询整个实体，按时间升序，条件可以是 `TagFilter` 和 `FieldFilter` |
+| `findLast(实体类, 时间范围, 条件...)` | 查询时间最晚的一个实体，返回 `Optional` |
 | `list(wrapper)` / `list(wrapper, 结果类)` | 用 `TsQueryWrapper` 查询，聚合结果须指定结果类 |
 | `listMaps(wrapper)` | 同上，返回 `Map` |
 | `query(query, 结果类)` / `queryMaps(query)` | 用 `TsQuery` 查询 |
@@ -354,6 +384,30 @@ List<SensorData> d1 = template.find(SensorData.class, lastDay, TagFilter.eq("dev
 ```
 
 `find` 会把结果全部载入内存，数据量大时改用 `TsQueryWrapper` 加 `limit`。
+
+### 查询最新数据
+
+查询一个设备的最后一条数据，没有数据时返回空的 `Optional`：
+
+```java
+Optional<SensorData> last = template.findLast(SensorData.class, lastDay, TagFilter.eq("device", "d1"));
+```
+
+`findLast` 总共只返回一条。要查询每个设备的最新值，用 `last` 聚合并按设备分组：
+
+```java
+public record LatestData(String device, Double temperature, Boolean online) {
+}
+
+List<LatestData> latestByDevice = template.list(new TsQueryWrapper<>(SensorData.class)
+        .range(lastDay)
+        .last(SensorData::temperature, LatestData::temperature)
+        .last(SensorData::online, LatestData::online)
+        .groupBy(SensorData::device), LatestData.class);
+```
+
+- `last` 分别取各字段最新的非空值，它们可能来自不同时刻，结果中也没有时间。
+- 只查询时间范围内的数据，设备离线较久时可能查不到，应按上报频率选择范围。
 
 ### 动态查询
 

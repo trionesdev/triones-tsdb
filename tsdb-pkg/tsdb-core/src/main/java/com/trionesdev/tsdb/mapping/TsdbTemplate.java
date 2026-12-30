@@ -5,6 +5,7 @@ import com.trionesdev.tsdb.api.model.DataType;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.api.query.Filter;
+import com.trionesdev.tsdb.api.query.Order;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.TableSchema;
@@ -14,6 +15,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 在 {@link TsdbClient} 之上提供实体映射。线程安全；不持有连接，因此不需要关闭，客户端仍由创建者关闭。
@@ -144,6 +146,16 @@ public class TsdbTemplate {
     /** 查询时间范围内的全部实体，按时间升序。结果全部载入内存，数据量大时请用 {@link #selectFrom} 加 limit。 */
     public <T> List<T> find(Class<T> entityType, TimeRange range, Filter... filters) {
         return query(selectFrom(entityType).range(range).where(filters).build(), entityType);
+    }
+
+    /**
+     * 查询时间范围内时间最晚的一个实体，没有数据时为空。
+     *
+     * <p>只返回一个，而不是每个标签值各一个；多行时间相同时返回哪一行不确定。
+     */
+    public <T> Optional<T> findLast(Class<T> entityType, TimeRange range, Filter... filters) {
+        TsQuery query = selectFrom(entityType).range(range).where(filters).orderByTime(Order.DESC).limit(1).build();
+        return query(query, entityType).stream().findFirst();
     }
 
     /** 开始一个查询，已设置实体的表和数据库，选择列由调用方指定，适合聚合查询。 */
