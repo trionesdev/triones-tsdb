@@ -543,7 +543,7 @@ try (BatchWriter writer = BatchWriter.builder(client,
 
 | `TsdbConfig` 的配置 | 默认值 | 说明 |
 |---|---|---|
-| `driver` | | 必填，见[指定驱动](#指定驱动) |
+| `driver` | | 必填，驱动名称或驱动类的完整类名，见[指定驱动](#指定驱动) |
 | `url` | | 必填，服务地址，不带 `jdbc:` 前缀 |
 | `username` / `password` | | 用户名和密码 |
 | `token` | | 访问令牌，仅部分驱动支持 |
@@ -600,6 +600,25 @@ TsdbConfig config = TsdbConfig.builder()
 | IoTDB | `iotdb` | `com.trionesdev.tsdb.iotdb.Driver` |
 | TDengine | `tdengine` | `com.trionesdev.tsdb.tdengine.Driver` |
 | InfluxDB 3 | `influxdb3` | `com.trionesdev.tsdb.influxdb3.Driver` |
+
+```java
+TsdbConfig byClassName = TsdbConfig.builder()
+        .driver("com.trionesdev.tsdb.iotdb.Driver")     // 等同于 .driver("iotdb")
+        .url("127.0.0.1:6667")
+        .build();
+```
+
+在 Spring Boot 中写法相同：
+
+```yaml
+triones:
+  tsdb:
+    driver: com.trionesdev.tsdb.iotdb.Driver
+```
+
+- 两种写法创建的客户端完全相同，都需要引入对应的驱动依赖。名称忽略大小写，完整类名区分大小写。
+- 自己实现的驱动也可以用完整类名指定，该类须实现 `TsdbDriver`，并有 public 无参构造方法。
+- 找不到驱动时抛出 `IllegalArgumentException`，信息中会列出可用的驱动名称。
 
 通常用名称即可。名称依赖 `META-INF/services` 中的登记，打成单个 fat jar 时多个驱动的同名文件可能互相覆盖，导致找不到驱动；这时可改用完整类名，或在 maven-shade-plugin 中配置 `ServicesResourceTransformer`。
 

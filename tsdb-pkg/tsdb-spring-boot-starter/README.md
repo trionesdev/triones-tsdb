@@ -63,7 +63,7 @@ public class SensorService {
 
 | 配置 | 默认值 | 说明 |
 |---|---|---|
-| `triones.tsdb.driver` | | 驱动名称或完整类名；未设置时不创建客户端 |
+| `triones.tsdb.driver` | | 驱动名称（如 `iotdb`）或驱动类的完整类名（如 `com.trionesdev.tsdb.iotdb.Driver`），见[指定驱动](../../README.md#指定驱动)；未设置时不创建客户端 |
 | `triones.tsdb.url` | | 服务地址，集群的多个节点用逗号分隔，设置了 `triones.tsdb.driver` 时必填；可用 `?name=value` 附带驱动专有属性 |
 | `triones.tsdb.username` / `triones.tsdb.password` | | 用户名和密码 |
 | `triones.tsdb.token` | | 访问令牌，仅部分驱动支持 |

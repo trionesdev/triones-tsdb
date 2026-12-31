@@ -30,6 +30,8 @@ client.schema().createDatabase("factory");              // 数据库须先创建
 
 客户端应全局复用一个，应用停止时调用 `client.close()`。
 
+`driver` 也可以写驱动类的完整类名 `com.trionesdev.tsdb.iotdb.Driver`，效果相同，见[指定驱动](../../README.md#指定驱动)。
+
 ### 建表、写入和查询
 
 ```java

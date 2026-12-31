@@ -30,6 +30,8 @@ client.schema().createDatabase("factory");              // 使用服务端默认
 
 客户端应全局复用一个，应用停止时调用 `client.close()`。
 
+`driver` 也可以写驱动类的完整类名 `com.trionesdev.tsdb.tdengine.Driver`，效果相同，见[指定驱动](../../README.md#指定驱动)。
+
 需要微秒或纳秒精度时，改用原生语句建库。精度在建库后不能更改：
 
 ```java
