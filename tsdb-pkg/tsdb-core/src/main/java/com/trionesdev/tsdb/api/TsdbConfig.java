@@ -48,7 +48,7 @@ public final class TsdbConfig {
         return value;
     }
 
-    /** 驱动名称（如 iotdb、tdengine），或 {@link com.trionesdev.tsdb.spi.TsdbDriverProvider} 实现类的完整类名。 */
+    /** 驱动名称（如 iotdb、tdengine），或 {@link com.trionesdev.tsdb.spi.TsdbDriver} 实现类的完整类名。 */
     public String getDriver() {
         return driver;
     }

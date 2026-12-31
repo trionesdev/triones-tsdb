@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class BatchWriterTest {
     private static final Duration NEVER = Duration.ofHours(1);
 
-    private final FakeDriver driver = new FakeDriver();
-    private final TsdbClient client = TsdbClients.create(driver,
+    private final FakeExecutor executor = new FakeExecutor();
+    private final TsdbClient client = TsdbClients.create(executor,
             TsdbConfig.builder().driver("fake").url("fake").database("iot").build(),
             ClientOptions.DEFAULT.withRetryPolicy(RetryPolicy.NONE));
     private final List<WriteFailure> failures = Collections.synchronizedList(new ArrayList<>());
@@ -34,15 +34,15 @@ class BatchWriterTest {
     }
 
     private int written() {
-        synchronized (driver.writes) {
-            return driver.writes.stream().mapToInt(List::size).sum();
+        synchronized (executor.writes) {
+            return executor.writes.stream().mapToInt(List::size).sum();
         }
     }
 
     @Test
     void writesWhenBatchIsFull() throws Exception {
         CountDownLatch written = new CountDownLatch(1);
-        driver.onWrite = batch -> {
+        executor.onWrite = batch -> {
             written.countDown();
             return WriteResult.success(batch.size());
         };
@@ -58,7 +58,7 @@ class BatchWriterTest {
     @Test
     void writesPartialBatchAfterInterval() throws Exception {
         CountDownLatch written = new CountDownLatch(1);
-        driver.onWrite = batch -> {
+        executor.onWrite = batch -> {
             written.countDown();
             return WriteResult.success(batch.size());
         };
@@ -85,7 +85,7 @@ class BatchWriterTest {
 
     @Test
     void survivesWriteAndHandlerFailures() throws Exception {
-        driver.onWrite = batch -> {
+        executor.onWrite = batch -> {
             throw new TsdbException("down", null, true);
         };
         try (BatchWriter writer = BatchWriter.builder(client, failed -> {
@@ -128,7 +128,7 @@ class BatchWriterTest {
             }
         }
         assertEquals(producers * perProducer, written());
-        assertEquals(producers * perProducer, driver.writes.stream().flatMap(List::stream).distinct().count());
+        assertEquals(producers * perProducer, executor.writes.stream().flatMap(List::stream).distinct().count());
         assertTrue(failures.isEmpty());
     }
 }

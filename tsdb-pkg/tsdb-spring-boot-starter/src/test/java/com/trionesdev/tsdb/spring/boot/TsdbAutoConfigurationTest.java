@@ -5,11 +5,11 @@ import com.trionesdev.tsdb.api.TsdbConfig;
 import com.trionesdev.tsdb.api.model.Point;
 import com.trionesdev.tsdb.api.model.WriteResult;
 import com.trionesdev.tsdb.core.ClientOptions;
-import com.trionesdev.tsdb.core.FakeDriver;
+import com.trionesdev.tsdb.core.FakeExecutor;
 import com.trionesdev.tsdb.core.TsdbClients;
 import com.trionesdev.tsdb.mapping.TsdbTemplate;
+import com.trionesdev.tsdb.spi.TsdbExecutor;
 import com.trionesdev.tsdb.spi.TsdbDriver;
-import com.trionesdev.tsdb.spi.TsdbDriverProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -26,16 +26,16 @@ class TsdbAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(
                     TsdbAutoConfiguration.class, TsdbTemplateAutoConfiguration.class));
     private final ApplicationContextRunner configured = runner.withPropertyValues(
-            "triones.tsdb.driver=" + RecordingProvider.class.getName(), "triones.tsdb.url=localhost:1");
+            "triones.tsdb.driver=" + RecordingDriver.class.getName(), "triones.tsdb.url=localhost:1");
 
     @Test
     void bindsAllPropertiesAndClosesClient() {
-        RecordingDriver[] driver = new RecordingDriver[1];
+        RecordingExecutor[] executor = new RecordingExecutor[1];
         configured.withPropertyValues("triones.tsdb.username=u", "triones.tsdb.password=p", "triones.tsdb.token=t", "triones.tsdb.database=factory",
                 "triones.tsdb.connect-timeout=2s", "triones.tsdb.request-timeout=5s", "triones.tsdb.max-pool-size=16",
                 "triones.tsdb.properties.cluster.discovery=true", "triones.tsdb.properties.string.length=64").run(context -> {
-            driver[0] = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class);
-            TsdbConfig config = driver[0].config;
+            executor[0] = context.getBean(TsdbClient.class).unwrap(RecordingExecutor.class);
+            TsdbConfig config = executor[0].config;
             assertThat(config.getUrl()).isEqualTo("localhost:1");
             assertThat(config.getUsername()).isEqualTo("u");
             assertThat(config.getPassword()).isEqualTo("p");
@@ -46,15 +46,15 @@ class TsdbAutoConfigurationTest {
             assertThat(config.getMaxPoolSize()).isEqualTo(16);
             assertThat(config.getProperties())
                     .isEqualTo(Map.of("cluster.discovery", "true", "string.length", "64"));
-            assertThat(driver[0].closed).isFalse();
+            assertThat(executor[0].closed).isFalse();
         });
-        assertThat(driver[0].closed).isTrue();
+        assertThat(executor[0].closed).isTrue();
     }
 
     @Test
     void readsPropertiesFromUrl() {
         configured.withPropertyValues("triones.tsdb.url=localhost:1?a=1&b=url", "triones.tsdb.properties.b=yaml").run(context -> {
-            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class).config;
+            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingExecutor.class).config;
             assertThat(config.getUrl()).isEqualTo("localhost:1");
             assertThat(config.getProperties()).isEqualTo(Map.of("a", "1", "b", "yaml"));
         });
@@ -63,7 +63,7 @@ class TsdbAutoConfigurationTest {
     @Test
     void keepsCoreDefaults() {
         configured.run(context -> {
-            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingDriver.class).config;
+            TsdbConfig config = context.getBean(TsdbClient.class).unwrap(RecordingExecutor.class).config;
             assertThat(config.getMaxPoolSize()).isEqualTo(8);
             assertThat(config.getConnectTimeout()).isEqualTo(Duration.ofSeconds(10));
         });
@@ -76,7 +76,7 @@ class TsdbAutoConfigurationTest {
     }
 
     private static TsdbClient fakeClient() {
-        return TsdbClients.create(new FakeDriver(),
+        return TsdbClients.create(new FakeExecutor(),
                 TsdbConfig.builder().driver("fake").url("x").build(), ClientOptions.DEFAULT);
     }
 
@@ -104,7 +104,7 @@ class TsdbAutoConfigurationTest {
                 .withBean(ClientOptions.class, () -> ClientOptions.DEFAULT.withMaxBatchSize(1)).run(context -> {
             TsdbClient client = context.getBean(TsdbClient.class);
             client.write(List.of(point(0), point(1), point(2)));
-            assertThat(client.unwrap(RecordingDriver.class).writeCount).isEqualTo(3);
+            assertThat(client.unwrap(RecordingExecutor.class).writeCount).isEqualTo(3);
         });
     }
 
@@ -121,24 +121,24 @@ class TsdbAutoConfigurationTest {
                 .timestamp(Instant.ofEpochSecond(second)).build();
     }
 
-    public static class RecordingProvider implements TsdbDriverProvider {
+    public static class RecordingDriver implements TsdbDriver {
         @Override
         public String name() {
             return "recording";
         }
 
         @Override
-        public TsdbDriver create(TsdbConfig config) {
-            return new RecordingDriver(config);
+        public TsdbExecutor create(TsdbConfig config) {
+            return new RecordingExecutor(config);
         }
     }
 
-    static class RecordingDriver extends FakeDriver {
+    static class RecordingExecutor extends FakeExecutor {
         private final TsdbConfig config;
         private int writeCount;
         private boolean closed;
 
-        RecordingDriver(TsdbConfig config) {
+        RecordingExecutor(TsdbConfig config) {
             this.config = config;
         }
 

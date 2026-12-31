@@ -78,7 +78,7 @@ final class TdengineConnections implements ConnectionSource {
         hikari.addDataSourceProperty(TSDBDriver.PROPERTY_KEY_ENABLE_AUTO_RECONNECT, "false");
         // 其余属性原样交给官方客户端，可覆盖以上默认值
         config.getProperties().forEach((name, value) -> {
-            if (!DriverProvider.OWN_PROPERTIES.contains(name)) {
+            if (!Driver.OWN_PROPERTIES.contains(name)) {
                 hikari.addDataSourceProperty(name, value);
             }
         });

@@ -16,7 +16,7 @@ import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.SchemaOperations;
 import com.trionesdev.tsdb.api.schema.TableSchema;
-import com.trionesdev.tsdb.spi.TsdbDriver;
+import com.trionesdev.tsdb.spi.TsdbExecutor;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 
 /** 在驱动之上统一实现校验、分批、重试和能力检查。 */
 final class DefaultTsdbClient implements TsdbClient {
-    private final TsdbDriver driver;
+    private final TsdbExecutor executor;
     private final TsdbConfig config;
     private final ClientOptions options;
     private final Validator validator;
@@ -38,12 +38,12 @@ final class DefaultTsdbClient implements TsdbClient {
     private final SchemaOperations schema = new GuardedSchema();
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    DefaultTsdbClient(TsdbDriver driver, TsdbConfig config, ClientOptions options) {
-        this.driver = Objects.requireNonNull(driver, "driver");
+    DefaultTsdbClient(TsdbExecutor executor, TsdbConfig config, ClientOptions options) {
+        this.executor = Objects.requireNonNull(executor, "executor");
         this.config = Objects.requireNonNull(config, "config");
         this.options = Objects.requireNonNull(options, "options");
         this.validator = new Validator(options);
-        this.capabilities = Set.copyOf(driver.capabilities());
+        this.capabilities = Set.copyOf(executor.capabilities());
     }
 
     @Override
@@ -53,7 +53,7 @@ final class DefaultTsdbClient implements TsdbClient {
         if (points.isEmpty()) {
             return WriteResult.success(0);
         }
-        TimePrecision precision = withRetry(() -> driver.timePrecision(target));
+        TimePrecision precision = withRetry(() -> executor.timePrecision(target));
 
         List<WriteFailure> failures = new ArrayList<>();
         List<Pending> valid = new ArrayList<>(points.size());
@@ -87,7 +87,7 @@ final class DefaultTsdbClient implements TsdbClient {
             List<WriteFailure> rejected;
             try {
                 List<Point> batch = pending.stream().map(Pending::point).toList();
-                rejected = driver.write(database, batch).failures();
+                rejected = executor.write(database, batch).failures();
                 if (rejected.stream().anyMatch(f -> f.index() >= batch.size())) {
                     throw new TsdbException("Driver reported a failure index outside the batch");
                 }
@@ -137,7 +137,7 @@ final class DefaultTsdbClient implements TsdbClient {
             return QueryResult.empty();
         }
         TsQuery resolved = query.withDatabase(database).withRange(range.get());
-        return withRetry(() -> driver.query(resolved));
+        return withRetry(() -> executor.query(resolved));
     }
 
     @Override
@@ -151,7 +151,7 @@ final class DefaultTsdbClient implements TsdbClient {
             require(Capability.DELETE_BY_TAG);
         }
         alignRange(database, request.range()).ifPresent(range -> withRetry(() -> {
-            driver.delete(new DeleteRequest(database, request.table(), range, request.filters()));
+            executor.delete(new DeleteRequest(database, request.table(), range, request.filters()));
             return null;
         }));
     }
@@ -161,7 +161,7 @@ final class DefaultTsdbClient implements TsdbClient {
      * 返回空表示范围内不可能有数据。
      */
     private Optional<TimeRange> alignRange(String database, TimeRange range) {
-        TimePrecision precision = withRetry(() -> driver.timePrecision(database));
+        TimePrecision precision = withRetry(() -> executor.timePrecision(database));
         Instant start = precision.ceil(precision.clamp(range.start()));
         Instant end = precision.ceil(precision.clamp(range.end()));
         return start.isBefore(end) ? Optional.of(new TimeRange(start, end)) : Optional.empty();
@@ -176,7 +176,7 @@ final class DefaultTsdbClient implements TsdbClient {
             validator.database(target);
         }
         // 原生语句不一定幂等，不能自动重试
-        return call(() -> driver.nativeQuery(target, statement));
+        return call(() -> executor.nativeQuery(target, statement));
     }
 
     @Override
@@ -192,13 +192,13 @@ final class DefaultTsdbClient implements TsdbClient {
     @Override
     public <T> T unwrap(Class<T> type) {
         ensureOpen();
-        return driver.unwrap(type);
+        return executor.unwrap(type);
     }
 
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
-            driver.close();
+            executor.close();
         }
     }
 
@@ -258,7 +258,7 @@ final class DefaultTsdbClient implements TsdbClient {
         public void createDatabase(String database) {
             ensureOpen();
             validator.database(database);
-            run(() -> driver.schema().createDatabase(database));
+            run(() -> executor.schema().createDatabase(database));
         }
 
         @Override
@@ -267,7 +267,7 @@ final class DefaultTsdbClient implements TsdbClient {
             validator.database(database);
             validator.schema(table);
             require(Capability.TABLE_DDL);
-            run(() -> driver.schema().createTable(database, table));
+            run(() -> executor.schema().createTable(database, table));
         }
 
         @Override
@@ -276,14 +276,14 @@ final class DefaultTsdbClient implements TsdbClient {
             validator.database(database);
             validator.identifier(table);
             require(Capability.TABLE_DDL);
-            run(() -> driver.schema().dropTable(database, table));
+            run(() -> executor.schema().dropTable(database, table));
         }
 
         @Override
         public List<String> listTables(String database) {
             ensureOpen();
             validator.database(database);
-            return call(() -> driver.schema().listTables(database));
+            return call(() -> executor.schema().listTables(database));
         }
 
         @Override
@@ -291,7 +291,7 @@ final class DefaultTsdbClient implements TsdbClient {
             ensureOpen();
             validator.database(database);
             validator.identifier(table);
-            return call(() -> driver.schema().describeTable(database, table));
+            return call(() -> executor.schema().describeTable(database, table));
         }
 
         private void run(Runnable action) {

@@ -593,13 +593,13 @@ TsdbConfig config = TsdbConfig.builder()
 
 ### 指定驱动
 
-`driver` 可以是驱动名称，也可以是驱动入口类的完整类名，不需要 `Class.forName`：
+`driver` 可以是驱动名称，也可以像 JDBC 那样写驱动类 `Driver` 的完整类名，不需要 `Class.forName`：
 
 | 驱动 | 名称 | 完整类名 |
 |---|---|---|
-| IoTDB | `iotdb` | `com.trionesdev.tsdb.iotdb.DriverProvider` |
-| TDengine | `tdengine` | `com.trionesdev.tsdb.tdengine.DriverProvider` |
-| InfluxDB 3 | `influxdb3` | `com.trionesdev.tsdb.influxdb3.DriverProvider` |
+| IoTDB | `iotdb` | `com.trionesdev.tsdb.iotdb.Driver` |
+| TDengine | `tdengine` | `com.trionesdev.tsdb.tdengine.Driver` |
+| InfluxDB 3 | `influxdb3` | `com.trionesdev.tsdb.influxdb3.Driver` |
 
 通常用名称即可。名称依赖 `META-INF/services` 中的登记，打成单个 fat jar 时多个驱动的同名文件可能互相覆盖，导致找不到驱动；这时可改用完整类名，或在 maven-shade-plugin 中配置 `ServicesResourceTransformer`。
 
@@ -651,8 +651,8 @@ TsdbClient tuned = TsdbClients.create(config, options);
 
 ## 新增驱动
 
-1. 实现 `TsdbDriverProvider` 和 `TsdbDriver`，只负责翻译和传输；校验、分批、重试由 core 完成。
-2. 在 `META-INF/services/com.trionesdev.tsdb.spi.TsdbDriverProvider` 中登记；未登记的驱动只能用完整类名指定。
+1. 实现入口 `TsdbDriver` 和执行读写的 `TsdbExecutor`。执行器只负责翻译和传输；校验、分批、重试由 core 完成。
+2. 在 `META-INF/services/com.trionesdev.tsdb.spi.TsdbDriver` 中登记；未登记的驱动只能用完整类名指定。
 3. 继承 `tsdb-core` 测试包中的 `TsdbContract`，在真实数据库上检验约定，参考 `IotdbContractIT`。
 
 ## 构建与测试

@@ -54,7 +54,7 @@ final class InfluxHttp {
 
     InfluxHttp(TsdbConfig config) {
         this.nodes = InfluxNodes.parse(config.getUrl(), "http");
-        String queryUrls = config.getProperties().get(DriverProvider.QUERY_NODES);
+        String queryUrls = config.getProperties().get(Driver.QUERY_NODES);
         this.queryNodes = queryUrls == null ? nodes : InfluxNodes.parse(queryUrls, nodes.scheme());
         this.token = config.getToken();
         this.connectTimeout = config.getConnectTimeout();
@@ -180,7 +180,7 @@ final class InfluxHttp {
         String reason = switch (response.status()) {
             case 401 -> " (missing or invalid token)";
             case 403 -> " (token lacks permission)";
-            case 405 -> " (this node may not accept queries, see property '" + DriverProvider.QUERY_NODES + "')";
+            case 405 -> " (this node may not accept queries, see property '" + Driver.QUERY_NODES + "')";
             default -> "";
         };
         return new TsdbException("InfluxDB: HTTP " + response.status() + reason

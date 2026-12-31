@@ -51,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 用本地 HTTP 服务检验请求内容和对响应的处理，响应格式取自官方文档和服务端源码。 */
 @Timeout(30)
-class DriverTest {
+class InfluxdbExecutorTest {
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -124,6 +124,14 @@ class DriverTest {
 
     private static TsQuery query() {
         return TsQuery.from("sensor").range(T0, T0.plusSeconds(60)).selectTag("Device").select("V", "w").build();
+    }
+
+    @Test
+    void canBeSpecifiedByClassName() {
+        TsdbConfig config = TsdbConfig.builder().driver("com.trionesdev.tsdb.influxdb3.Driver").url("127.0.0.1:1").build();
+        try (TsdbClient byClassName = TsdbClients.create(config)) {
+            assertFalse(byClassName.capabilities().isEmpty());
+        }
     }
 
     @Test

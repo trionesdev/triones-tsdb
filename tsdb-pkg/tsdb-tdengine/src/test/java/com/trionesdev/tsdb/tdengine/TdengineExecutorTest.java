@@ -27,12 +27,12 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 用假 JDBC 连接检验写入的分组、坏点定位和错误处理。 */
-class DriverTest {
+class TdengineExecutorTest {
     private static final int SYNTAX_ERROR = 0x80000216;
 
     private final FakeConnections connections = new FakeConnections();
     private final TsdbClient client = TsdbClients.create(
-            new Driver(connections, new TdengineSql("ts", 255)),
+            new TdengineExecutor(connections, new TdengineSql("ts", 255)),
             TsdbConfig.builder().driver("tdengine").url("fake").database("db").build(),
             ClientOptions.DEFAULT.withRetryPolicy(RetryPolicy.NONE));
 
@@ -43,6 +43,14 @@ class DriverTest {
 
     private static List<Integer> failed(WriteResult result) {
         return result.failures().stream().map(WriteFailure::index).toList();
+    }
+
+    @Test
+    void canBeSpecifiedByClassName() {
+        TsdbConfig config = TsdbConfig.builder().driver("com.trionesdev.tsdb.tdengine.Driver").url("127.0.0.1:1").build();
+        try (TsdbClient byClassName = TsdbClients.create(config)) {
+            assertFalse(byClassName.capabilities().isEmpty());
+        }
     }
 
     @Test

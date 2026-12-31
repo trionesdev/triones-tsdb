@@ -11,7 +11,7 @@ import com.trionesdev.tsdb.api.query.TagFilter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.core.ClientOptions;
-import com.trionesdev.tsdb.core.FakeDriver;
+import com.trionesdev.tsdb.core.FakeExecutor;
 import com.trionesdev.tsdb.core.TsdbClients;
 import org.junit.jupiter.api.Test;
 
@@ -28,8 +28,8 @@ class TsdbTemplateTest {
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
     private static final TimeRange RANGE = new TimeRange(T0, T0.plusSeconds(60));
 
-    private final RecordingDriver driver = new RecordingDriver();
-    private final TsdbTemplate template = new TsdbTemplate(TsdbClients.create(driver,
+    private final RecordingExecutor executor = new RecordingExecutor();
+    private final TsdbTemplate template = new TsdbTemplate(TsdbClients.create(executor,
             TsdbConfig.builder().driver("fake").url("x").database("main").build(), ClientOptions.DEFAULT));
 
     enum Status { OK, BROKEN { } }
@@ -78,9 +78,9 @@ class TsdbTemplateTest {
     void savesClassWithInheritedPropertiesAndSkipsNulls() {
         Sensor sensor = sensor("d1");
         assertTrue(template.save(sensor).isSuccess());
-        assertEquals("main", driver.database);
+        assertEquals("main", executor.database);
         assertEquals(new Point("sensor", Map.of("device_id", "d1"), Map.of("state", "BROKEN", "level", 7), T0),
-                driver.points.get(0));
+                executor.points.get(0));
         sensor.line = 3;
         assertEquals(Map.of("device_id", "d1", "line", "3"), template.toPoint(sensor).tags());
     }
@@ -88,8 +88,8 @@ class TsdbTemplateTest {
     @Test
     void savesRecordToItsDatabase() {
         template.save(new Meter(T0, "d1", 5L, "ignored"));
-        assertEquals("other", driver.database);
-        assertEquals(Map.of("total", 5L), driver.points.get(0).fields());
+        assertEquals("other", executor.database);
+        assertEquals(Map.of("total", 5L), executor.points.get(0).fields());
     }
 
     @Test
@@ -102,33 +102,33 @@ class TsdbTemplateTest {
                 List.of(new Meter(T0, "d", 1L, null), new Meter(null, "d", 1L, null)))).getMessage();
         assertTrue(message.startsWith("Entity 1:"), message);
         assertThrows(IllegalArgumentException.class, () -> template.save(new Meter(T0, "d", null, null)));
-        assertNull(driver.points);
+        assertNull(executor.points);
     }
 
     @Test
     void findsLastEntity() {
-        driver.result = QueryResult.of(List.of("time", "device_id", "level"), List.of(List.of(T0, "d1", 4)));
+        executor.result = QueryResult.of(List.of("time", "device_id", "level"), List.of(List.of(T0, "d1", 4)));
         TagFilter filter = TagFilter.eq("device_id", "d1");
         Sensor last = template.findLast(Sensor.class, RANGE, filter, TagFilter.eq(false, "line", null)).orElseThrow();
         assertEquals("d1", ((Base) last).device);
         assertEquals(template.selectFrom(Sensor.class).range(RANGE).where(filter).orderByTime(Order.DESC).limit(1)
-                .build().selections(), driver.query.selections());
-        assertEquals(List.of(filter), driver.query.filters());
-        assertEquals(Order.DESC, driver.query.order());
-        assertEquals(1, driver.query.limit());
+                .build().selections(), executor.query.selections());
+        assertEquals(List.of(filter), executor.query.filters());
+        assertEquals(Order.DESC, executor.query.order());
+        assertEquals(1, executor.query.limit());
 
-        driver.result = QueryResult.empty();
+        executor.result = QueryResult.empty();
         assertEquals(Optional.empty(), template.findLast(Sensor.class, RANGE));
     }
 
     @Test
     void findsEntities() {
-        driver.result = QueryResult.of(List.of("time", "device_id", "line", "temperature", "state", "level"),
+        executor.result = QueryResult.of(List.of("time", "device_id", "line", "temperature", "state", "level"),
                 List.of(Arrays.asList(T0, "d1", "3", 1.5, "OK", 4), Arrays.asList(T0, "d2", null, null, null, 5)));
         List<Sensor> found = template.find(Sensor.class, RANGE, TagFilter.eq("device_id", "d1"));
-        assertEquals(List.of("device_id", "line"), driver.query.selectTags());
+        assertEquals(List.of("device_id", "line"), executor.query.selectTags());
         assertEquals(List.of("temperature", "state", "level"),
-                driver.query.selections().stream().map(Selection::field).toList());
+                executor.query.selections().stream().map(Selection::field).toList());
         Sensor first = found.get(0);
         assertEquals(Date.from(T0), ((Base) first).at);
         assertEquals("d1", ((Base) first).device);
@@ -143,7 +143,7 @@ class TsdbTemplateTest {
 
     @Test
     void mapsAggregatesToPlainRecordIgnoringCase() {
-        driver.result = QueryResult.of(List.of("time", "device", "AVGTEMP", "count", "unknown"),
+        executor.result = QueryResult.of(List.of("time", "device", "AVGTEMP", "count", "unknown"),
                 List.of(Arrays.asList(T0, "d1", 1.5f, 2.0, "x")));
         TsQuery query = template.from(Meter.class).range(RANGE).select(Selection.avg("total")).build();
         assertEquals("other", query.database());
@@ -152,22 +152,22 @@ class TsdbTemplateTest {
 
     @Test
     void mapsNativeQueryResults() {
-        driver.result = QueryResult.of(List.of("device", "TOTAL"), List.of(List.of("d1", 5), List.of("d2", 6L)));
+        executor.result = QueryResult.of(List.of("device", "TOTAL"), List.of(List.of("d1", 5), List.of("d2", 6L)));
         List<Meter> expected = List.of(new Meter(null, "d1", 5L, null), new Meter(null, "d2", 6L, null));
         assertEquals(expected, template.nativeQuery("SELECT 1", Meter.class));
-        assertEquals("main", driver.database);
-        assertEquals("SELECT 1", driver.statement);
+        assertEquals("main", executor.database);
+        assertEquals("SELECT 1", executor.statement);
 
         assertEquals(expected, template.nativeQuery("another", "SELECT 2", Meter.class));
-        assertEquals("another", driver.database);
+        assertEquals("another", executor.database);
 
-        driver.result = QueryResult.empty();
+        executor.result = QueryResult.empty();
         assertEquals(List.of(), template.nativeQuery("SELECT 1", Meter.class));
 
         // 类型不合法时不执行语句
-        driver.statement = null;
+        executor.statement = null;
         assertThrows(IllegalArgumentException.class, () -> template.nativeQuery("SELECT 1", BadType.class));
-        assertNull(driver.statement);
+        assertNull(executor.statement);
     }
 
     @Test
@@ -176,10 +176,10 @@ class TsdbTemplateTest {
         List<String> columns = List.of("time", "avgTemp", "count");
         for (List<Object> row : List.of(Arrays.<Object>asList(T0, 1.0, 2.5), Arrays.<Object>asList(T0, 1.0, 1L << 40),
                 Arrays.<Object>asList(T0, null, 1), Arrays.<Object>asList(T0, "text", 1))) {
-            driver.result = QueryResult.of(columns, List.of(row));
+            executor.result = QueryResult.of(columns, List.of(row));
             assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class), row.toString());
         }
-        driver.result = QueryResult.of(List.of("time"), List.of(List.of(T0)));
+        executor.result = QueryResult.of(List.of("time"), List.of(List.of(T0)));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> template.query(query, Average.class))
                 .getMessage().contains("avgTemp"));
     }
@@ -230,7 +230,7 @@ class TsdbTemplateTest {
         }
     }
 
-    private static final class RecordingDriver extends FakeDriver {
+    private static final class RecordingExecutor extends FakeExecutor {
         private String database;
         private List<Point> points;
         private TsQuery query;

@@ -9,8 +9,8 @@ import com.trionesdev.tsdb.api.query.DeleteRequest;
 import com.trionesdev.tsdb.api.query.QueryResult;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.api.schema.SchemaOperations;
+import com.trionesdev.tsdb.spi.TsdbExecutor;
 import com.trionesdev.tsdb.spi.TsdbDriver;
-import com.trionesdev.tsdb.spi.TsdbDriverProvider;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /** 记录调用的假驱动，写入行为可由测试替换。 */
-public class FakeDriver implements TsdbDriver {
+public class FakeExecutor implements TsdbExecutor {
     final List<List<Point>> writes = Collections.synchronizedList(new ArrayList<>());
     final List<TsQuery> queries = new ArrayList<>();
     final List<DeleteRequest> deletes = new ArrayList<>();
@@ -80,15 +80,15 @@ public class FakeDriver implements TsdbDriver {
         closeCalls++;
     }
 
-    public static class Provider implements TsdbDriverProvider {
+    public static class Driver implements TsdbDriver {
         @Override
         public String name() {
             return "fake";
         }
 
         @Override
-        public TsdbDriver create(TsdbConfig config) {
-            return new FakeDriver();
+        public TsdbExecutor create(TsdbConfig config) {
+            return new FakeExecutor();
         }
     }
 }

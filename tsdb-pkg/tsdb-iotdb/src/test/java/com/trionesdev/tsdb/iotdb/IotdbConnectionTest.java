@@ -55,6 +55,14 @@ class IotdbConnectionTest {
     }
 
     @Test
+    void canBeSpecifiedByClassName() {
+        TsdbConfig config = TsdbConfig.builder().driver("com.trionesdev.tsdb.iotdb.Driver").url("127.0.0.1:1").build();
+        try (TsdbClient byClassName = TsdbClients.create(config)) {
+            assertFalse(byClassName.capabilities().isEmpty());
+        }
+    }
+
+    @Test
     void unreachableServerIsRetryable() throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {

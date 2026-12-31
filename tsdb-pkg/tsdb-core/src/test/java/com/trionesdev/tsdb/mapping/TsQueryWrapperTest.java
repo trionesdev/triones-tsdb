@@ -10,7 +10,7 @@ import com.trionesdev.tsdb.api.query.TagFilter;
 import com.trionesdev.tsdb.api.query.TimeRange;
 import com.trionesdev.tsdb.api.query.TsQuery;
 import com.trionesdev.tsdb.core.ClientOptions;
-import com.trionesdev.tsdb.core.FakeDriver;
+import com.trionesdev.tsdb.core.FakeExecutor;
 import com.trionesdev.tsdb.core.TsdbClients;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -221,7 +221,7 @@ class TsQueryWrapperTest {
     void executesThroughTemplate() {
         List<TsQuery> queries = new ArrayList<>();
         QueryResult[] result = new QueryResult[1];
-        TsdbTemplate template = new TsdbTemplate(TsdbClients.create(new FakeDriver() {
+        TsdbTemplate template = new TsdbTemplate(TsdbClients.create(new FakeExecutor() {
             @Override
             public QueryResult query(TsQuery query) {
                 queries.add(query);
